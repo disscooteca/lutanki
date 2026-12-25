@@ -13,6 +13,8 @@ from sqlalchemy import text
 
 from lute.term.model import ReferencesRepository
 from lutanki.anki.notetype import FIELDS
+from lutanki.audio.service import term_audio_file
+from lutanki.audio.store import AudioError, audio_path
 from lutanki.settings import IGNORED, WELLKNOWN
 
 ZWS = "\u200b"
@@ -161,6 +163,21 @@ def _image_media(term, datapath):
     return (f"lutanki_{digest}{ext}", path)
 
 
+def _audio_media(session, term, datapath):
+    "[(nome no Anki, caminho)] do áudio do termo, se houver e o arquivo existir."
+    filename = term_audio_file(session, term.id)
+    if not filename:
+        return None
+    try:
+        path = audio_path(datapath, term.language.id, filename)
+    except AudioError:
+        return None
+    if not os.path.isfile(path):
+        return None
+    # O nome já vem do conteúdo (sha1).
+    return (f"lutanki_{filename}", path)
+
+
 def _parents_text(term):
     parts = []
     for p in term.parents:
@@ -181,6 +198,11 @@ def build_note(session, term, lang_settings, datapath):
     if image is not None:
         media.append(image)
         image_html = f'<img src="{image[0]}">'
+    audio_field = ""
+    audio = _audio_media(session, term, datapath)
+    if audio is not None:
+        media.append(audio)
+        audio_field = f"[sound:{audio[0]}]"
 
     values = {
         "Key": f"lt{term.id}",
@@ -190,7 +212,7 @@ def build_note(session, term, lang_settings, datapath):
         "Pai": _parents_text(term),
         "Frase": sentence,
         "Imagem": image_html,
-        "Audio": "",
+        "Audio": audio_field,
         "AudioFrase": "",
         "Fonte": source,
         "Lingua": html.escape(term.language.name or ""),

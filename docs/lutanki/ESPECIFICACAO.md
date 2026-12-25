@@ -26,15 +26,18 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  ├─ lute-mandarin/          já existe (jieba + pypinyin)
 │  └─ lute-korean/            NOVO: parser coreano (kiwipiepy)
 ├─ lutanki/                   NOVO: todo o código do Lutanki
-│  ├─ __init__.py             init_app(app): registra blueprint, listeners e worker
+│  ├─ __init__.py             init_app(app): migrações, listeners, blueprint, função de template
+│  ├─ settings.py             configurações globais e por língua
+│  ├─ languages.py            por língua: código ISO (Forvo) e voz padrão do TTS
 │  ├─ desktop/
 │  │  ├─ main.py              ponto de entrada `lutanki` (QApplication)
-│  │  ├─ server.py            sobe o Flask/waitress numa thread
-│  │  ├─ window.py            QMainWindow + QSplitter
-│  │  ├─ sidepanel.py         abas Dicionário | Imagens | Áudio (QWebEngineView)
-│  │  ├─ bridge.py            objeto QWebChannel exposto ao JS do Lute
-│  │  ├─ interceptor.py       QWebEngineUrlRequestInterceptor (captura de áudio)
-│  │  └─ inject/              JS/CSS injetados nas páginas do Lute
+│  │  ├─ server.py            sobe o Flask/waitress numa thread (+ worker do Anki)
+│  │  ├─ window.py            QMainWindow + QSplitter, menu, barra de status
+│  │  ├─ routing.py           para onde vai cada navegação (sem Qt, testável)
+│  │  ├─ pages.py             LutePage, SidePage, MediaInterceptor (captura de áudio)
+│  │  ├─ sidepanel.py         abas Dicionário | Imagens | Áudio, "Áudios detectados", clique direito
+│  │  ├─ termbridge.py        barra lateral → formulário do termo (runJavaScript, §5.2)
+│  │  └─ inject/              JS injetado nas páginas do Lute
 │  ├─ anki/
 │  │  ├─ client.py            cliente AnkiConnect (requests)
 │  │  ├─ notetype.py          criação/atualização do tipo de nota "Lutanki"
@@ -43,13 +46,14 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  │  ├─ worker.py            thread que esvazia a fila
 │  │  └─ reverse_sync.py      Anki → nível no Lute
 │  ├─ audio/
-│  │  ├─ store.py             salva o arquivo e o liga ao termo
-│  │  ├─ tts.py               interface TtsProvider + edge-tts
-│  │  └─ commons.py           busca no Wikimedia Commons / Lingua Libre (fase 3b)
+│  │  ├─ store.py             valida, baixa e grava os arquivos de áudio
+│  │  ├─ service.py           liga o áudio ao termo (ou à palavra ainda não salva)
+│  │  ├─ tts.py               voz sintética (edge-tts)
+│  │  └─ commons.py           busca no Wikimedia Commons / Lingua Libre (depois)
 │  ├─ ocr/
 │  │  ├─ pdf.py               extração com detecção de páginas-imagem
 │  │  └─ cleanup.py           cabeçalhos, rodapés, hifenização, parágrafos
-│  ├─ web/                    blueprint Flask `/lutanki/*`, templates, static
+│  ├─ web/                    blueprint Flask `/lutanki/*` (routes.py, audio.py), templates
 │  └─ db/migrations/          SQL próprio (lutanki_*.sql)
 ├─ packaging/                 .desktop, ícone, script AppImage/PyInstaller
 └─ tests/lutanki/             testes do Lutanki (+ AnkiConnect falso)
@@ -62,8 +66,8 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 | Uso | Biblioteca | Observação |
 |---|---|---|
 | Base | Python 3.12, Lute v3 (Flask 2.3, SQLAlchemy 2, waitress) | já é o que o Lute usa |
-| Casca desktop | **PySide6** (QtWebEngine, QtWebChannel) | wheel já traz o Chromium |
-| HTTP | `requests` | já é dependência do Lute |
+| Casca desktop | **PySide6** (QtWebEngine) | wheel já traz o Chromium |
+| HTTP | `urllib` (biblioteca padrão) | AnkiConnect e downloads de áudio/imagem |
 | Renderizar PDF | **pypdfium2** | licença permissiva (evita PyMuPDF, que é AGPL) |
 | OCR | **pytesseract** + `tesseract-ocr` do sistema | pacotes: `por eng spa fra deu ita rus chi_sim chi_tra kor` |
 | Chinês | plugin `lute-mandarin` (jieba + pypinyin) + **opencc** | opencc para simplificado ↔ tradicional |
@@ -109,20 +113,12 @@ O diretório de dados é o do Lute (`platformdirs`, configurado em `config.yml`)
 - O SidePanel pode ser recolhido (atalho), e a largura fica salva em `QSettings`.
 - Um `QWebEngineProfile("lutanki")` **persistente** guarda cookies/logins dos dicionários entre sessões.
 
-### 5.2 Ponte JS ↔ Python (QWebChannel)
-Injeção via `QWebEngineScript`, sem alterar os templates do Lute:
-- `qwebchannel.js` (do recurso `:/qtwebchannel/qwebchannel.js`) + `inject/bridge.js`, no *main world*, no `DocumentReady`, também em subframes.
-- O formulário do termo roda num iframe do mesmo domínio (`wordframe`): os subframes usam `window.top.lutanki`.
-
-Objeto `lutanki` exposto (métodos chamáveis do JS):
-
-| Método | Faz |
-|---|---|
-| `lookup(url, kind)` | abre a URL na aba `kind` (`dict`, `image`, `audio`) do SidePanel |
-| `openAudioSites(termId, langId, text)` | carrega o 1º site de áudio da língua na aba Áudio |
-| `currentTerm(termId, langId, text)` | informa qual termo está aberto (para "usar este áudio/imagem") |
-
-Sinais Python → JS: `audioAttached(termId, url)`, `imageAttached(termId, url)`, `ankiStatus(json)`; o formulário atualiza o player ou a imagem sem recarregar.
+### 5.2 Ponte barra lateral ↔ formulário do termo (implementada na fase 3, sem QWebChannel)
+O rascunho previa um QWebChannel. Não foi preciso: o formulário do termo é do mesmo domínio que a página principal, então `runJavaScript` na página do Lute alcança os iframes. Ponte em `lutanki/desktop/termbridge.py`:
+- O bloco `lutanki/term_extras.html` (incluído no formulário do Lute, §12) expõe no frame do formulário: `lutankiTermParams()` → `{term_id, lang_id, text}`, `lutankiAudioUpdated(audio, mensagem)`, `lutankiImageSelected(arquivo, url)` e `lutankiShowMessage(texto, ok)`.
+- "Usar este áudio/imagem": a ponte procura o formulário nos frames (`CURRENT_TERM_JS`), faz o POST ao servidor numa thread (sem travar a janela) e chama a função do formulário com o resultado.
+- Sem formulário aberto: mensagem "Abra uma palavra…" na barra de status e no botão da lista.
+- Pedido explícito do Lute para a barra lateral: navegar para `/lutanki/open?tab=<dict|image|audio>&url=<url>`. A `LutePage` intercepta e abre a URL na aba pedida (`routing.side_request`). No navegador comum, a rota só redireciona para o site.
 
 ### 5.3 Dicionários na barra lateral (implementado na fase 1)
 A `LutePage` (`lutanki/desktop/pages.py`) intercepta **toda navegação para um site externo**, em qualquer frame, em `acceptNavigationRequest`: cancela a navegação e abre a URL na barra lateral (regras em `lutanki/desktop/routing.py`). Os pop-ups (`window.open`, `target=_blank`) passam por `createWindow` e vão para o mesmo lugar. Um só mecanismo cobre os dicionários "embutidos", os "pop-up", a tradução de frases e os links externos, sem sobrescrever funções do Lute.
@@ -133,19 +129,20 @@ A `LutePage` (`lutanki/desktop/pages.py`) intercepta **toda navegação para um 
 - **Bug encontrado no Lute (só no `develop`, não na 3.10.3):** `_load_popup` calcula `lookup_url`, mas passa `url` (sem a palavra) para `open_popup` (`dict-tabs.js:241`). Os dicionários "pop-up" abririam sem a palavra. Vale avisar o Lute original antes da próxima versão. No Lutanki, a interceptação recebe a URL que o Lute pedir.
 - Pendente (polimento): a área de iframes de dicionário do Lute fica vazia quando o dicionário vai para a barra lateral. Dá para reaproveitar esse espaço com CSS injetado.
 
-### 5.4 Captura de áudio
-1. A aba Áudio usa um perfil com um `QWebEngineUrlRequestInterceptor`.
-2. `interceptRequest(info)` marca como áudio se `info.resourceType() == ResourceTypeMedia` **ou** se a URL casar com `\.(mp3|ogg|oga|opus|wav|m4a|webm)(\?|$)`.
-3. Emite o sinal (thread-safe) `audioDetected(url, pageUrl)` → a barra de ações mostra a lista "Áudios detectados" (mais recente no topo), cada um com ▶ (ouvir de novo) e **Usar este**.
-4. "Usar este": o Python baixa com `requests` (mesmo `User-Agent`, `Referer` = página, e cookies do perfil se preciso) → `audio/store.py` salva `<sha1>.<ext>` → POST `/lutanki/term/<id>/audio`.
-5. Limites conhecidos: áudio por `blob:`/MediaSource não é capturável. Nesse caso, o plano B é o TTS ou o Commons.
+### 5.4 Captura de áudio (implementada na fase 3)
+1. Cada aba da barra lateral (`SidePage`) tem o seu `MediaInterceptor` (`QWebEnginePage.setUrlRequestInterceptor`, por página: a página do Lute não é observada). Não bloqueia nada.
+2. `interceptRequest(info)` marca como áudio se `info.resourceType() == ResourceTypeMedia` **ou** se o caminho da URL terminar em `.mp3|.ogg|.oga|.opus|.wav|.m4a|.flac|.aac`. Segmentos de vídeo (`videoplayback`) são ignorados.
+3. Sinal `audioDetected(url, url da página)` → a aba mostra a faixa **Áudios detectados** (`AudioStrip`): os 6 mais recentes, o mais novo no topo, sem repetidos, com ▶ (toca de novo via `new Audio(url)` dentro da própria página, com os cookies e o Referer do site) e **Usar este**. A lista recomeça quando a aba vai para outra página (a âncora não conta).
+4. "Usar este" → ponte (§5.2) → `POST /lutanki/audio/attach_url {term_id, lang_id, text, url, referer}` → o servidor baixa com `urllib` (User-Agent de navegador, `Referer` = página) → `audio/store.py` valida (bytes mágicos; HTML é recusado; máx. 15 MB) e grava `<sha1[:20]>.<ext>` → `audio/service.py` liga ao termo → o botão vira "✓ Usado" e o player do formulário atualiza.
+5. Clique direito num `<audio>`/`<video>` ou num link para arquivo de áudio: "Usar este áudio no termo" (mesmo caminho).
+6. Limites conhecidos: áudio por `blob:`/MediaSource não é capturável; sites que exigem cookies para baixar o arquivo falham no download (a mensagem aparece no botão). Plano B: "Gerar voz" ou "Arquivo…".
 
-Os sites de áudio são configurados como "dicionários" do Lute com um novo `usefor = "audio"` (§12), com o mesmo marcador `[LUTE]` na URL. Exemplos: `https://forvo.com/word/[LUTE]/#es`, `https://en.wiktionary.org/wiki/[LUTE]`.
+Os sites de áudio são "dicionários" do Lute com o novo `usefor = "audio"` (§12), com o mesmo marcador `[LUTE]` na URL. Exemplos: `https://forvo.com/word/[LUTE]/#es`, `https://en.wiktionary.org/wiki/[LUTE]#Spanish`. Sem nenhum, o formulário usa o Forvo com o código da língua (`lutanki/languages.py`). O Lute não usa dicionários "audio" nas suas abas de dicionário (só lê `terms` e `sentences`).
 
-### 5.5 Imagens
-- Mantém a busca do Lute (Bing → `/bing/...`), agora aberta no SidePanel.
-- **Clique direito numa imagem** em qualquer aba → "Usar esta imagem no termo" (`lastContextMenuRequest().mediaUrl()`) → download → `userimages/<lgid>/` → cria `TermImage` (tabela `wordimages` do Lute).
-- **Colar (Ctrl+V)** no formulário: um listener `paste` envia a imagem da área de transferência para `/lutanki/term/<id>/image`.
+### 5.5 Imagens (implementado na fase 3)
+- Mantém a busca do Lute (Bing → `/bing/...`); buscas em sites externos abrem na aba Imagens.
+- **Clique direito numa imagem** em qualquer aba → "Usar esta imagem no termo" (`lastContextMenuRequest().mediaUrl()`) → `POST /lutanki/image/attach_url` (baixa com `Referer`; aceita também `data:image/...;base64`, comum nas miniaturas do Google) → `userimages/<lgid>/` → a ponte preenche o campo `current_image` e a miniatura do formulário, como a busca de imagens do Lute faz. A imagem é gravada quando o termo for salvo.
+- **Colar (Ctrl+V)** no formulário: se a área de transferência tiver uma imagem, ela vai para `/bing/manual_image_post` (rota do Lute) e entra no formulário do mesmo jeito. Texto colado segue normal.
 
 ---
 
@@ -164,7 +161,16 @@ Esquema real em [`lutanki/db/migrations/lutanki_20261225_001_anki.sql`](../../lu
 | `lutanki_anki_notes` | vínculo termo ↔ nota do Anki + hash do último envio. **Sem FK para `words`**: precisa sobreviver à exclusão do termo, para marcar a nota como removida |
 | `lutanki_sync_queue` | fila de envio, um item por termo (sem FK, pelo mesmo motivo) |
 
-Mudanças em relação ao rascunho: as configurações globais ficam numa tabela própria (e não na `settings` do Lute, que vai inteira para o JavaScript das páginas); a frase pendente ganhou tabela própria; a tabela de áudio (`lutanki_term_audio`) entra na fase 3.
+Fase 3, em [`lutanki_20261225_002_audio.sql`](../../lutanki/db/migrations/lutanki_20261225_002_audio.sql):
+
+| Tabela | Para quê |
+|---|---|
+| `lutanki_term_audio` | áudio do termo (um por termo; FK para `words`, apaga junto): arquivo, origem (URL, `tts:<voz>` ou `upload`) |
+| `lutanki_pending_audio` | áudio escolhido para um texto que ainda não é termo (vale por 1 h); passa para o termo no `after_flush`, como a frase pendente |
+
+Na prática, o Lute já guarda as palavras desconhecidas da página como termos de status 0, então o formulário quase sempre tem ID e o áudio vai direto para o termo. A espera serve para textos que ainda não existem (ex.: expressões de várias palavras).
+
+Mudanças em relação ao rascunho: as configurações globais ficam numa tabela própria (e não na `settings` do Lute, que vai inteira para o JavaScript das páginas); a frase pendente e o áudio pendente ganharam tabelas próprias. A voz do TTS usa a coluna `LsTtsVoice`, que já existia.
 
 ---
 
@@ -240,10 +246,12 @@ Na inicialização e a cada 30 min, se ativa:
 
 ---
 
-## 9. Áudio
-- **Fontes, em ordem:** (1) seletor no site (§5.4); (2) **Commons/Lingua Libre** (fase 3b): API do Wikimedia Commons buscando arquivos `LL-*-<palavra>.wav` e `<Lc>-<palavra>.ogg`, com os resultados listados na aba Áudio; (3) **TTS**: botão "Gerar voz" → `edge-tts` com `LsTtsVoice` → mp3.
-- O formulário do termo mostra um player com o áudio atual e os botões **Trocar** e **Remover**.
-- `AudioFrase`: TTS da frase inteira, gerado quando a nota é enviada, se a opção estiver ligada na língua.
+## 9. Áudio (fase 3)
+- **Fontes:** (1) seletor no site (§5.4); (2) **TTS**: botão "Gerar voz" → `POST /lutanki/audio/tts` → `edge-tts` com a voz da língua (`LsTtsVoice`; vazio = padrão de `lutanki/languages.py`, ex. `es-ES-ElviraNeural`) → mp3; (3) **arquivo** do computador (`POST /lutanki/audio/upload`). O edge-tts usa o serviço de "Ler em voz alta" do Edge: precisa de internet, não precisa de chave.
+- **Commons/Lingua Libre** (busca automática de gravações humanas): ficou para depois.
+- O formulário do termo mostra 🔊, o player com o áudio atual, um botão por site de pronúncia, **Gerar voz**, **Arquivo…** e **✕** (remover). Rotas em `lutanki/web/audio.py`; arquivos servidos por `/lutanki/audio/file/<lgid>/<arquivo>`.
+- **Anki:** `fields.py` põe `[sound:lutanki_<arquivo>]` no campo `Audio` e envia o arquivo como mídia. Ligar, trocar ou remover o áudio põe o termo na fila; como o nome do arquivo entra no hash, a nota é atualizada.
+- `AudioFrase` (TTS da frase inteira): ficou para depois.
 
 ---
 
@@ -277,10 +285,10 @@ Ponto de entrada: `_get_pdf_content` em `lute/book/service.py` passa a chamar `l
 | Arquivo | Alteração |
 |---|---|
 | `lute/app_factory.py` | chamar `lutanki.init_app(app)` no fim de `_create_app` (**feito na fase 2**) |
-| `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` |
+| `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` (**feito na fase 3**) |
 | `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr` |
-| `lute/templates/read/term_form_base.html` (ou `term/_form.html`) | incluir `{% include "lutanki/term_extras.html" %}`: player de áudio, campo oculto da frase, área de colar imagem |
-| `pyproject.toml` | extra `desktop` (PySide6) e comando `lutanki` (**feito na fase 1**) |
+| `lute/templates/term/_form.html` | incluir `{% include "lutanki/term_extras.html" %}`: linha de áudio e colar imagem (**feito na fase 3**; vale para o formulário da leitura e o da lista de termos) |
+| `pyproject.toml` | extra `desktop` (PySide6, edge-tts) e comando `lutanki` (**feito nas fases 1 e 3**) |
 
 Os dicionários na barra lateral não precisaram de nenhuma alteração no Lute (§5.3).
 
@@ -289,7 +297,7 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 ---
 
 ## 13. Telas novas (blueprint `/lutanki`)
-Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Os itens de TTS, OCR e sincronização reversa entram nas fases seguintes.
+Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. OCR e sincronização reversa entram nas fases seguintes.
 
 - **Configurações → Lutanki:** URL do AnkiConnect + "Testar conexão", tipo de nota, sincronização automática com o AnkiWeb, sincronização reversa (limites), e uma tabela por língua (baralho, ativo, faixa de níveis, cartão inverso, voz do TTS, idioma do OCR).
 - **Status do Anki:** pendentes, falhas (com a mensagem de erro e um botão de tentar de novo), último envio, botão "Reenviar tudo desta língua".
@@ -316,7 +324,7 @@ Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da 
 
 ---
 
-## 16. Ordem de implementação (detalhe das fases 1 e 2)
+## 16. Ordem de implementação (detalhe das fases 1 a 3)
 **Fase 1: base**
 1. Fork no GitHub, clone em `~/Desktop/samuel/lutanki`, remoto `upstream`, venv, `lute` rodando e testes do Lute passando.
 2. `lutanki/desktop`: janela, servidor em thread, perfil persistente, SidePanel com abas.
@@ -332,7 +340,14 @@ A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo pr
 5. Tela de configurações e de status.
 ✔ Pronto quando: os critérios da fase 2 no PLANO.md passam com o Anki real. **(Implementada e testada contra um AnkiConnect falso; falta o teste com o Anki real.)**
 
-Fases 3–6 seguem o PLANO.md, com o detalhamento das seções 5.4–5.5 e 9–11.
+**Fase 3: áudio** (implementada)
+1. Migração `lutanki_term_audio` + `lutanki_pending_audio`; `lutanki/audio/` (store, service, tts).
+2. Rotas `lutanki/web/audio.py` e bloco `term_extras.html` no formulário; `usefor = "audio"`.
+3. Desktop: `MediaInterceptor` por aba, faixa "Áudios detectados", clique direito em imagem/áudio, `/lutanki/open`, ponte com o formulário.
+4. Campo `Audio` e mídia no Anki; voz por língua nas configurações.
+✔ Pronto quando: os critérios da fase 3 no PLANO.md passam (áudio do Forvo/Wiktionary tocando no Anki Desktop e no celular). **(Testada com sites e Anki falsos e de ponta a ponta na janela sem tela; falta o uso real.)**
+
+Fases 4–6 seguem o PLANO.md, com o detalhamento das seções 10–11.
 
 ---
 

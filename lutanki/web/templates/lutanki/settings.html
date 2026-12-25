@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 
-{% block title %}Lutanki: Anki{% endblock %}
-{% block header %}Lutanki: Anki{% endblock %}
+{% block title %}Lutanki: Anki e áudio{% endblock %}
+{% block header %}Lutanki: Anki e áudio{% endblock %}
 
 {% block body %}
 <style>
@@ -38,9 +38,14 @@
   <h2>Por língua</h2>
   <div class="ajuda">Notas novas são criadas só para palavras com nível na faixa escolhida.
     "Conhecida" e "Ignorar" nunca criam notas. Uma nota que já existe é sempre atualizada.</div>
+  <div class="ajuda">Voz sintética: usada pelo botão "Gerar voz" do formulário da palavra
+    (vozes do <a href="https://github.com/rany2/edge-tts">edge-tts</a>, ex. <code>es-MX-DaliaNeural</code>;
+    precisa de internet). Vazio = voz padrão da língua.
+    Sites de pronúncia: na edição da língua, adicione dicionários com "Use dictionary for" = <b>Audio</b>
+    (sem nenhum, o formulário usa o Forvo).</div>
   <table>
     <tr>
-      <th>Língua</th><th>Enviar</th><th>Baralho</th><th>Níveis</th><th>Cartão inverso</th><th></th>
+      <th>Língua</th><th>Enviar</th><th>Baralho</th><th>Níveis</th><th>Cartão inverso</th><th>Voz sintética</th><th></th>
     </tr>
     {% for lang, ls in lang_settings %}
     <tr>
@@ -58,10 +63,12 @@
         </select>
       </td>
       <td><input type="checkbox" name="lang_{{ lang.id }}_reverse" {% if ls.reverse %}checked{% endif %}></td>
+      <td><input type="text" name="lang_{{ lang.id }}_voice" style="width: 13em"
+                 value="{{ ls.tts_voice_override or '' }}" placeholder="{{ ls.tts_voice or 'escolha uma voz' }}"></td>
       <td><button type="button" data-name="{{ lang.name }}" onclick="lutankiReenviar({{ lang.id }}, this.dataset.name)">Reenviar tudo</button></td>
     </tr>
     {% else %}
-    <tr><td colspan="6">Nenhuma língua cadastrada ainda.</td></tr>
+    <tr><td colspan="7">Nenhuma língua cadastrada ainda.</td></tr>
     {% endfor %}
   </table>
 

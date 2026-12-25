@@ -7,6 +7,8 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy import text
 
+from lutanki.languages import default_tts_voice
+
 # Configurações globais e seus padrões.
 DEFAULTS = {
     "anki_enabled": "1",
@@ -57,6 +59,13 @@ class LanguageSettings:
     min_status: int = 1
     max_status: int = 5
     reverse: bool = False
+    tts_voice_override: str = None
+
+    @property
+    def tts_voice(self):
+        "Voz do TTS (padrão pela língua; None se não houver)."
+        custom = (self.tts_voice_override or "").strip()
+        return custom or default_tts_voice(self.language_name)
 
     @property
     def deck_name(self):
@@ -75,7 +84,8 @@ def get_language_settings(session, language):
     "Configuração da língua (padrões se não houver linha)."
     row = session.execute(
         text(
-            "SELECT LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse "
+            "SELECT LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse, "
+            "LsTtsVoice "
             "FROM lutanki_language_settings WHERE LsLgID = :id"
         ),
         {"id": language.id},
@@ -90,6 +100,7 @@ def get_language_settings(session, language):
         min_status=row[2],
         max_status=row[3],
         reverse=bool(row[4]),
+        tts_voice_override=row[5],
     )
 
 
@@ -98,11 +109,12 @@ def save_language_settings(session, ls):
     session.execute(
         text(
             "INSERT INTO lutanki_language_settings "
-            "(LsLgID, LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse) "
-            "VALUES (:id, :en, :deck, :mn, :mx, :rev) "
+            "(LsLgID, LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse, "
+            "LsTtsVoice) VALUES (:id, :en, :deck, :mn, :mx, :rev, :voice) "
             "ON CONFLICT(LsLgID) DO UPDATE SET LsAnkiEnabled = excluded.LsAnkiEnabled, "
             "LsDeckName = excluded.LsDeckName, LsMinStatus = excluded.LsMinStatus, "
-            "LsMaxStatus = excluded.LsMaxStatus, LsReverse = excluded.LsReverse"
+            "LsMaxStatus = excluded.LsMaxStatus, LsReverse = excluded.LsReverse, "
+            "LsTtsVoice = excluded.LsTtsVoice"
         ),
         {
             "id": ls.language_id,
@@ -111,5 +123,6 @@ def save_language_settings(session, ls):
             "mn": ls.min_status,
             "mx": ls.max_status,
             "rev": int(ls.reverse),
+            "voice": (ls.tts_voice_override or "").strip() or None,
         },
     )

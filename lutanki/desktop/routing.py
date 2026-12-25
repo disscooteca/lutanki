@@ -9,8 +9,12 @@ Sem dependência do Qt, para poder testar.
   barra lateral, que é uma página de nível superior: assim o X-Frame-Options
   dos sites não se aplica e qualquer dicionário abre.
 - SYSTEM: outros esquemas (mailto:, etc.). Vão para o app padrão do sistema.
+
+Além disso, /lutanki/open?tab=...&url=... (botões de pronúncia do formulário
+do termo) é um pedido explícito para abrir uma URL numa aba (side_request).
 """
 
+import re
 from urllib.parse import urlsplit, parse_qs
 
 INTERNAL = "internal"
@@ -21,6 +25,12 @@ SYSTEM = "system"
 TAB_DICT = "dict"
 TAB_IMAGE = "image"
 TAB_AUDIO = "audio"
+
+_TABS = (TAB_DICT, TAB_IMAGE, TAB_AUDIO)
+OPEN_PATH = "/lutanki/open"
+
+# Arquivos de áudio pela URL (o tipo da requisição também conta: ver pages.py).
+_AUDIO_URL_RE = re.compile(r"\.(mp3|ogg|oga|opus|wav|m4a|flac|aac)$", re.I)
 
 _INNOCUOUS_SCHEMES = {"about", "data", "blob", "javascript", "qrc"}
 _LOCAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -71,3 +81,31 @@ def tab_for(url):
     if host.endswith("forvo.com"):
         return TAB_AUDIO
     return TAB_DICT
+
+
+def side_request(url, base_url):
+    """
+    (url externa, aba) se a URL for um pedido /lutanki/open do próprio Lute;
+    senão None.
+    """
+    if classify(url, base_url) != INTERNAL:
+        return None
+    parts = urlsplit(url)
+    if parts.path != OPEN_PATH:
+        return None
+    query = parse_qs(parts.query)
+    target = (query.get("url") or [""])[0]
+    if urlsplit(target).scheme not in ("http", "https"):
+        return None
+    tab = (query.get("tab") or [TAB_DICT])[0]
+    if tab not in _TABS:
+        tab = TAB_DICT
+    return target, tab
+
+
+def looks_like_audio_url(url):
+    "A URL aponta para um arquivo de áudio (pela extensão)?"
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        return False
+    return bool(_AUDIO_URL_RE.search(parts.path))

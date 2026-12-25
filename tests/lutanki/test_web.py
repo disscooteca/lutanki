@@ -15,6 +15,7 @@ def test_settings_page_and_save(client, spanish):
     assert resp.status_code == 200
     assert "Lutanki: Anki".encode() in resp.data
     assert b"Lutanki::Spanish" in resp.data
+    assert b'placeholder="es-ES-ElviraNeural"' in resp.data
 
     resp = client.post(
         "/lutanki/settings",
@@ -25,6 +26,7 @@ def test_settings_page_and_save(client, spanish):
             f"lang_{lang_id}_deck": "Meu::Baralho",
             f"lang_{lang_id}_min": "4",
             f"lang_{lang_id}_max": "2",
+            f"lang_{lang_id}_voice": "es-MX-DaliaNeural",
         },
     )
     assert resp.status_code == 302
@@ -36,6 +38,7 @@ def test_settings_page_and_save(client, spanish):
     assert lsettings.get_bool(db.session, "auto_ankiweb_sync") is False
     ls = lsettings.get_language_settings(db.session, spanish)
     assert (ls.deck_name, ls.min_status, ls.max_status) == ("Meu::Baralho", 2, 4)
+    assert ls.tts_voice == "es-MX-DaliaNeural"
 
 
 def test_context_route_saves_pending_sentence(client, app):

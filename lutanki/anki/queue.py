@@ -24,6 +24,8 @@ REMOVED = "removed"
 DEBOUNCE_SECONDS = 3.0
 # Frase do clique vale por este tempo, à espera de o termo ser salvo.
 PENDING_CONTEXT_MAX_AGE = 3600
+# Áudio escolhido para uma palavra ainda não salva vale por este tempo.
+PENDING_AUDIO_MAX_AGE = 3600
 
 _installed = False
 
@@ -90,6 +92,39 @@ def _attach_pending_context(conn, terms):
         )
 
 
+def attach_pending_audio(conn, terms):
+    """
+    Passa o áudio pendente para os termos recém-salvos que não têm áudio.
+
+    Chamado pelo listener after_flush, na mesma transação.
+    """
+    oldest = time.time() - PENDING_AUDIO_MAX_AGE
+    for t in terms:
+        params = {
+            "id": t.id,
+            "lg": t.language_id,
+            "lc": normalize_text_lc(t.text_lc),
+            "oldest": oldest,
+        }
+        result = conn.execute(
+            text(
+                "INSERT OR IGNORE INTO lutanki_term_audio "
+                "(TaWoID, TaFile, TaSource, TaCreated) "
+                "SELECT :id, PaFile, PaSource, PaCreated FROM lutanki_pending_audio "
+                "WHERE PaLgID = :lg AND PaTextLC = :lc AND PaCreated >= :oldest"
+            ),
+            params,
+        )
+        if result.rowcount:
+            conn.execute(
+                text(
+                    "DELETE FROM lutanki_pending_audio "
+                    "WHERE PaLgID = :lg AND PaTextLC = :lc"
+                ),
+                params,
+            )
+
+
 def _children_of(conn, parent_ids):
     "IDs dos filhos (o campo Pai deles depende do pai)."
     if not parent_ids:
@@ -143,6 +178,7 @@ def _after_flush(session, _flush_context):
             return
         conn = session.connection()
         _attach_pending_context(conn, changed_terms)
+        attach_pending_audio(conn, changed_terms)
         changed_ids |= _children_of(conn, changed_ids) - removed_ids
         enqueue(conn, changed_ids, UPSERT)
         enqueue(conn, removed_ids, REMOVED)

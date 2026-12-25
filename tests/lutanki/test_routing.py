@@ -43,3 +43,32 @@ def test_classify(url, expected):
 def test_tab_for(url, expected):
     "Escolha da aba da barra lateral."
     assert routing.tab_for(url) == expected
+
+
+def test_side_request():
+    "/lutanki/open no próprio Lute pede para abrir um site numa aba."
+    base = "http://127.0.0.1:5101"
+    url = (
+        base + "/lutanki/open?tab=audio&url=https%3A%2F%2Fforvo.com%2Fword%2Fx%2F%23es"
+    )
+    assert routing.side_request(url, base) == ("https://forvo.com/word/x/#es", "audio")
+    assert routing.side_request(base + "/lutanki/open?url=https://a.b/", base) == (
+        "https://a.b/",
+        "dict",
+    )
+    assert routing.side_request(base + "/lutanki/open?url=javascript:x", base) is None
+    assert (
+        routing.side_request("https://outro.site/lutanki/open?url=https://a", base)
+        is None
+    )
+    assert routing.side_request(base + "/read/1", base) is None
+
+
+def test_looks_like_audio_url():
+    "Áudios reconhecidos pela extensão."
+    assert routing.looks_like_audio_url("https://audio.forvo.com/mp3/a/b/x_1.mp3")
+    assert routing.looks_like_audio_url(
+        "https://upload.wikimedia.org/x/Es-hola.OGG?x=1"
+    )
+    assert not routing.looks_like_audio_url("https://forvo.com/word/hola/")
+    assert not routing.looks_like_audio_url("data:audio/mp3;base64,AAAA")

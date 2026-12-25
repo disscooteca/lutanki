@@ -84,6 +84,9 @@
 
       <div style="display: none">{{ form.current_image(class="form-control") }}</div>
 
+      {# Lutanki: pronúncia (áudio) do termo e colar imagem. #}
+      {% include "lutanki/term_extras.html" %}
+
       <div>{{ form.termtagslist(class="form-control") }}</div>
 
       <div id="term-button-container">

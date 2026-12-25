@@ -23,7 +23,8 @@ class LanguageDictionaryForm(Form):
     """
 
     usefor = SelectField(
-        choices=[("terms", "Terms"), ("sentences", "Sentences")],
+        # Lutanki: "audio" = site de pronúncia (botões no formulário do termo).
+        choices=[("terms", "Terms"), ("sentences", "Sentences"), ("audio", "Audio")],
         render_kw={"title": "Use dictionary for"},
     )
     dicttype = SelectField(

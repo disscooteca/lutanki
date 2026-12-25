@@ -5,13 +5,15 @@ Páginas web (QWebEnginePage) da janela principal e da barra lateral.
 import logging
 import os
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
     QWebEngineScript,
     QWebEngineSettings,
+    QWebEngineUrlRequestInfo,
+    QWebEngineUrlRequestInterceptor,
 )
 
 from lutanki.desktop import routing
@@ -94,6 +96,10 @@ class LutePage(QWebEnginePage):
         _inject_script(self, "desktop.js")
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):  # noqa: N802
+        side = routing.side_request(url.toString(), self._base_url)
+        if side is not None:
+            self._open_external(QUrl(side[0]), side[1])
+            return False
         target = routing.classify(url.toString(), self._base_url)
         if target == routing.INTERNAL:
             return super().acceptNavigationRequest(url, nav_type, is_main_frame)
@@ -106,7 +112,10 @@ class LutePage(QWebEnginePage):
 
     def createWindow(self, _window_type):  # noqa: N802
         def forward(url):
-            if routing.classify(url.toString(), self._base_url) == routing.INTERNAL:
+            side = routing.side_request(url.toString(), self._base_url)
+            if side is not None:
+                self._open_external(QUrl(side[0]), side[1])
+            elif routing.classify(url.toString(), self._base_url) == routing.INTERNAL:
                 self.setUrl(url)
             else:
                 self._open_external(url, routing.tab_for(url.toString()))
@@ -114,8 +123,45 @@ class LutePage(QWebEnginePage):
         return ForwardingPage(self.profile(), forward, self)
 
 
+class MediaInterceptor(QWebEngineUrlRequestInterceptor):
+    """
+    Observa as requisições de uma página e avisa quando uma delas é um áudio
+    (tipo "media" ou URL de arquivo de áudio). Não bloqueia nada.
+    """
+
+    detected = Signal(str, str)  # url do áudio, url da página
+
+    _MEDIA = QWebEngineUrlRequestInfo.ResourceType.ResourceTypeMedia
+
+    def interceptRequest(self, info):  # noqa: N802
+        url = info.requestUrl()
+        if url.scheme() not in ("http", "https"):
+            return
+        url_text = url.toString()
+        is_media = info.resourceType() == self._MEDIA
+        if not (is_media or routing.looks_like_audio_url(url_text)):
+            return
+        # Segmentos de vídeo (YouTube etc.) não interessam.
+        if "videoplayback" in url_text:
+            return
+        self.detected.emit(url_text, info.firstPartyUrl().toString())
+
+
 class SidePage(QWebEnginePage):
-    "Página de uma aba da barra lateral. Novas janelas abrem na mesma aba."
+    """
+    Página de uma aba da barra lateral. Novas janelas abrem na mesma aba.
+
+    Emite audioDetected(url, url da página) para cada áudio que a página
+    carregar (ex.: ao clicar em "ouvir" no Forvo ou no Wiktionary).
+    """
+
+    audioDetected = Signal(str, str)
+
+    def __init__(self, profile, parent=None):
+        super().__init__(profile, parent)
+        self._interceptor = MediaInterceptor(self)
+        self._interceptor.detected.connect(self.audioDetected)
+        self.setUrlRequestInterceptor(self._interceptor)
 
     def createWindow(self, _window_type):  # noqa: N802
         return ForwardingPage(self.profile(), self.setUrl, self)

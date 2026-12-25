@@ -47,9 +47,10 @@ lutanki = "lutanki.desktop.main:main"
 lute.config = ["config/config.yml"]
 
 [project.optional-dependencies]
-# Lutanki: casca desktop.
+# Lutanki: casca desktop e voz sintética (TTS).
 desktop = [
   "PySide6>=6.6",
+  "edge-tts>=6.1",
 ]
 dev = [
   "coverage>=7.3.1,<8",

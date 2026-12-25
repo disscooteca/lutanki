@@ -14,6 +14,7 @@ from lute import __version__ as lute_version
 from lutanki import __version__ as lutanki_version
 from lutanki.desktop.pages import LutePage
 from lutanki.desktop.sidepanel import SidePanel
+from lutanki.desktop.termbridge import TermBridge
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,11 @@ class MainWindow(QMainWindow):
         )
         self.lute_view.setPage(self.lute_page)
         self.lute_view.titleChanged.connect(self._update_title)
+
+        # "Usar este áudio/imagem" da barra lateral → formulário do termo.
+        self.bridge = TermBridge(self.lute_page, server.url, self)
+        self.side.useAudio.connect(self.use_audio)
+        self.side.useImage.connect(self.use_image)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.splitter.addWidget(self.lute_view)
@@ -108,6 +114,27 @@ class MainWindow(QMainWindow):
         else:
             self.splitter.setSizes([sum(sizes), 0])
 
+    # Áudio e imagem -----------------------------------------------------
+
+    def use_audio(self, url, referer):
+        "Liga um áudio da barra lateral à palavra aberta no formulário."
+
+        def done(ok, message):
+            self.side.audio_result(url, ok, message)
+            self.statusBar().showMessage(message, 8000)
+
+        self.statusBar().showMessage("Baixando o áudio...", 3000)
+        self.bridge.use_audio(url, referer, done)
+
+    def use_image(self, url, referer):
+        "Põe uma imagem da barra lateral no formulário da palavra aberta."
+
+        def done(_ok, message):
+            self.statusBar().showMessage(message, 8000)
+
+        self.statusBar().showMessage("Baixando a imagem...", 3000)
+        self.bridge.use_image(url, referer, done)
+
     # Anki ---------------------------------------------------------------
 
     def refresh_anki_status(self):
@@ -139,7 +166,8 @@ class MainWindow(QMainWindow):
         menu.addAction("Início do Lute", lambda: self.open_lute_path("/"))
         menu.addSeparator()
         menu.addAction(
-            "Configurações do Anki...", lambda: self.open_lute_path("/lutanki/settings")
+            "Configurações (Anki e áudio)...",
+            lambda: self.open_lute_path("/lutanki/settings"),
         )
         menu.addAction("Status do Anki", lambda: self.open_lute_path("/lutanki/anki"))
         menu.addAction("Enviar ao Anki agora", self.send_to_anki_now)

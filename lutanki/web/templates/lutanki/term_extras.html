@@ -1,0 +1,212 @@
+{#
+  Lutanki: pronúncia do termo e colar imagem.
+  Incluído em lute/templates/term/_form.html (única alteração no template do Lute).
+#}
+{% set lx = lutanki_term_extras(term) %}
+{% if lx %}
+<style>
+  #lutanki-term-extras { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-size: 0.85em; }
+  #lutanki-term-extras audio { height: 28px; width: 190px; }
+  #lutanki-term-extras .lx-btn { padding: 1px 6px; font-size: 0.95em; cursor: pointer; }
+  #lutanki-term-extras .lx-label { opacity: 0.7; }
+  #lutanki-audio-msg { color: #a33; width: 100%; }
+  #lutanki-audio-msg.lx-ok { color: #3a3; }
+  #lutanki-term-extras.lx-busy { opacity: 0.6; }
+</style>
+<div id="lutanki-term-extras"
+     data-term-id="{{ lx.term_id or '' }}"
+     data-lang-id="{{ lx.language_id }}"
+     data-text="{{ lx.text }}">
+  <span class="lx-label" title="Pronúncia (vai para o cartão do Anki)">🔊</span>
+  <audio id="lutanki-audio" controls preload="none"
+         {% if lx.audio %}src="{{ lx.audio.url }}"{% else %}style="display: none"{% endif %}></audio>
+  <span id="lutanki-audio-empty" class="lx-label" {% if lx.audio %}style="display: none"{% endif %}>sem áudio</span>
+  {% for site in lx.sites %}
+  <button type="button" class="lx-btn lx-site" data-url="{{ site.url }}"
+          title="Buscar a pronúncia em {{ site.label }} (aba Áudio). Toque o áudio lá e clique em &quot;Usar este&quot;.">{{ site.label }}</button>
+  {% endfor %}
+  {% if lx.tts_available %}
+  <button type="button" class="lx-btn" id="lutanki-tts"
+          title="{% if lx.tts_voice %}Voz sintética ({{ lx.tts_voice }}){% else %}Escolha uma voz em Lutanki → Configurações{% endif %}">Gerar voz</button>
+  {% endif %}
+  <button type="button" class="lx-btn" id="lutanki-audio-file" title="Usar um arquivo de áudio do computador">Arquivo…</button>
+  <input type="file" accept="audio/*" id="lutanki-audio-input" style="display: none">
+  <button type="button" class="lx-btn" id="lutanki-audio-remove" title="Tirar o áudio deste termo"
+          {% if not lx.audio %}style="display: none"{% endif %}>✕</button>
+  <span id="lutanki-audio-msg"></span>
+</div>
+
+<script type="text/javascript">
+(function () {
+  const box = document.getElementById("lutanki-term-extras");
+  const player = document.getElementById("lutanki-audio");
+  const empty = document.getElementById("lutanki-audio-empty");
+  const removeBtn = document.getElementById("lutanki-audio-remove");
+  const msg = document.getElementById("lutanki-audio-msg");
+
+  // Texto atual do termo (o campo pode ter sido editado).
+  function currentText() {
+    const input = document.getElementById("text");
+    const value = input && input.value ? input.value : box.dataset.text;
+    return (value || "").replace(/\u200b/g, "").trim();
+  }
+
+  function termParams() {
+    return {
+      term_id: box.dataset.termId || null,
+      lang_id: box.dataset.langId,
+      text: currentText(),
+    };
+  }
+  window.lutankiTermParams = termParams;
+
+  function showMessage(text, ok) {
+    msg.textContent = text || "";
+    msg.classList.toggle("lx-ok", !!ok);
+  }
+
+  function showAudio(audio, play) {
+    if (audio && audio.url) {
+      player.src = audio.url + "?t=" + Date.now();
+      player.style.display = "";
+      empty.style.display = "none";
+      removeBtn.style.display = "";
+      if (play) {
+        player.play().catch(() => {});
+      }
+    } else {
+      player.removeAttribute("src");
+      player.load();
+      player.style.display = "none";
+      empty.style.display = "";
+      removeBtn.style.display = "none";
+    }
+  }
+
+  // Chamado pelo app desktop depois de "Usar este áudio" na barra lateral.
+  window.lutankiAudioUpdated = function (audio, message) {
+    showAudio(audio, true);
+    showMessage(message || "", true);
+  };
+
+  // Chamado pelo app desktop depois de "Usar esta imagem" na barra lateral
+  // (mesmo efeito da busca de imagens do Lute: grava ao salvar o termo).
+  window.lutankiImageSelected = function (filename, url) {
+    const field = document.getElementById("current_image");
+    const img = document.getElementById("term_image");
+    if (!field || !img) {
+      return;
+    }
+    field.value = filename;
+    img.style.gridColumn = "-1";
+    img.style.display = "block";
+    img.src = url + "?" + Date.now();
+    showMessage("Imagem escolhida: salve o termo para gravá-la.", true);
+  };
+
+  window.lutankiShowMessage = showMessage;
+
+  async function post(url, body) {
+    box.classList.add("lx-busy");
+    showMessage("");
+    try {
+      const opts = { method: "POST" };
+      if (body instanceof FormData) {
+        opts.body = body;
+      } else {
+        opts.headers = { "Content-Type": "application/json" };
+        opts.body = JSON.stringify(body);
+      }
+      const resp = await fetch(url, opts);
+      const data = await resp.json().catch(() => ({ ok: false, message: "Resposta inválida." }));
+      if (!data.ok) {
+        showMessage(data.message || "Falhou.");
+      }
+      return data;
+    } catch (e) {
+      showMessage("Falhou: " + e);
+      return { ok: false };
+    } finally {
+      box.classList.remove("lx-busy");
+    }
+  }
+
+  // Abre o site de pronúncia: na aba Áudio do app desktop, ou numa aba do
+  // navegador.
+  box.querySelectorAll(".lx-site").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const word = encodeURIComponent(currentText());
+      const url = btn.dataset.url.replace("[LUTE]", word).replace("###", word);
+      if (document.documentElement.classList.contains("lutanki-desktop")) {
+        // Interceptado pelo app (não navega de verdade).
+        window.location.href = "/lutanki/open?tab=audio&url=" + encodeURIComponent(url);
+      } else {
+        window.open(url, "_blank");
+      }
+    });
+  });
+
+  const ttsBtn = document.getElementById("lutanki-tts");
+  if (ttsBtn) {
+    ttsBtn.addEventListener("click", async () => {
+      showMessage("Gerando voz...", true);
+      const data = await post("/lutanki/audio/tts", termParams());
+      if (data.ok) {
+        showAudio(data.audio, true);
+        showMessage("");
+      }
+    });
+  }
+
+  const fileInput = document.getElementById("lutanki-audio-input");
+  document.getElementById("lutanki-audio-file").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    if (!fileInput.files.length) {
+      return;
+    }
+    const fd = new FormData();
+    const p = termParams();
+    Object.keys(p).forEach((k) => { if (p[k] != null) fd.append(k, p[k]); });
+    fd.append("file", fileInput.files[0]);
+    const data = await post("/lutanki/audio/upload", fd);
+    if (data.ok) {
+      showAudio(data.audio, true);
+    }
+    fileInput.value = "";
+  });
+
+  removeBtn.addEventListener("click", async () => {
+    const data = await post("/lutanki/audio/remove", termParams());
+    if (data.ok) {
+      showAudio(null);
+    }
+  });
+
+  // Colar uma imagem (Ctrl+V) em qualquer lugar do formulário: vira a imagem
+  // do termo. Texto colado segue normal.
+  document.addEventListener("paste", async (event) => {
+    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
+    const item = items.find((i) => i.kind === "file" && i.type.startsWith("image/"));
+    if (!item) {
+      return;
+    }
+    event.preventDefault();
+    const file = item.getAsFile();
+    const fd = new FormData();
+    fd.append("langid", box.dataset.langId);
+    fd.append("text", currentText());
+    fd.append("manual_image_file", file, file.name || "colada.png");
+    try {
+      const resp = await fetch("/bing/manual_image_post", { method: "POST", body: fd });
+      if (!resp.ok) {
+        throw new Error(resp.status);
+      }
+      const data = await resp.json();
+      window.lutankiImageSelected(data.filename, data.url);
+    } catch (e) {
+      showMessage("Não consegui colar a imagem: " + e);
+    }
+  });
+})();
+</script>
+{% endif %}
