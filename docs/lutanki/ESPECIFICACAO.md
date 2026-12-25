@@ -124,11 +124,14 @@ Objeto `lutanki` exposto (métodos chamáveis do JS):
 
 Sinais Python → JS: `audioAttached(termId, url)`, `imageAttached(termId, url)`, `ankiStatus(json)`; o formulário atualiza o player ou a imagem sem recarregar.
 
-### 5.3 Dicionários na barra lateral
-`inject/bridge.js` sobrescreve, **quando `window.lutanki` existe**, `DictButton.prototype._load_frame` e `_load_popup` (em `lute/static/js/dict-tabs.js`) para chamar `lutanki.lookup(lookupUrl, "dict")`. Os botões de imagem (`ImageLookupButton`) chamam `lookup(..., "image")`. Um CSS injetado esconde a área dos iframes de dicionário do Lute e dá a altura toda ao formulário.
-- Por quê: como o SidePanel é uma página de nível superior e não um iframe, o `X-Frame-Options` não se aplica e **qualquer dicionário abre**.
-- Se a sobrescrita quebrar numa atualização do Lute, o plano B é um patch de 4 linhas em `dict-tabs.js` (§12).
-- **Bug encontrado no Lute:** `_load_popup` calcula `lookup_url`, mas passa `url` (sem a palavra) para `open_popup` (`dict-tabs.js:241`). Dicionários "pop-up" abrem sem a palavra. O Lutanki corrige isso, e dá para mandar o conserto ao Lute original.
+### 5.3 Dicionários na barra lateral (implementado na fase 1)
+A `LutePage` (`lutanki/desktop/pages.py`) intercepta **toda navegação para um site externo**, em qualquer frame, em `acceptNavigationRequest`: cancela a navegação e abre a URL na barra lateral (regras em `lutanki/desktop/routing.py`). Os pop-ups (`window.open`, `target=_blank`) passam por `createWindow` e vão para o mesmo lugar. Um só mecanismo cobre os dicionários "embutidos", os "pop-up", a tradução de frases e os links externos, sem sobrescrever funções do Lute.
+- Por quê: como o SidePanel é uma página de nível superior e não um iframe, o `X-Frame-Options` não se aplica e **qualquer dicionário abre**. Verificado com o Collins (`X-Frame-Options: SAMEORIGIN`).
+- `inject/desktop.js` só zera o `contentLoaded` do `DictButton` antes de cada carga, para que clicar de novo numa aba reabra o dicionário (o iframe do Lute fica vazio, e sem isso o Lute acharia que já carregou).
+- Páginas do próprio Lute (frases, busca de imagens `/bing/...`) continuam nos iframes do Lute.
+- Aba escolhida pela URL: buscas de imagem (Bing/Google Imagens) → Imagens; Forvo → Áudio; o resto → Dicionário.
+- **Bug encontrado no Lute (só no `develop`, não na 3.10.3):** `_load_popup` calcula `lookup_url`, mas passa `url` (sem a palavra) para `open_popup` (`dict-tabs.js:241`). Os dicionários "pop-up" abririam sem a palavra. Vale avisar o Lute original antes da próxima versão. No Lutanki, a interceptação recebe a URL que o Lute pedir.
+- Pendente (polimento): a área de iframes de dicionário do Lute fica vazia quando o dicionário vai para a barra lateral. Dá para reaproveitar esse espaço com CSS injetado.
 
 ### 5.4 Captura de áudio
 1. A aba Áudio usa um perfil com um `QWebEngineUrlRequestInterceptor`.
@@ -307,8 +310,9 @@ Ponto de entrada: `_get_pdf_content` em `lute/book/service.py` passa a chamar `l
 | `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` |
 | `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr` |
 | `lute/templates/read/term_form_base.html` (ou `term/_form.html`) | incluir `{% include "lutanki/term_extras.html" %}`: player de áudio, campo oculto da frase, área de colar imagem |
-| `lute/static/js/dict-tabs.js` | corrigir `open_popup(url)` → `open_popup(lookup_url)` (bug do Lute; também vale mandar ao original) |
-| *(plano B)* `dict-tabs.js` | se a sobrescrita por injeção falhar: delegar `_load_frame`/`_load_popup` para `window.lutanki` |
+| `pyproject.toml` | extra `desktop` (PySide6) e comando `lutanki` (**feito na fase 1**) |
+
+Os dicionários na barra lateral não precisaram de nenhuma alteração no Lute (§5.3).
 
 A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, intocada. A documentação recomenda deixá-la desativada para não duplicar notas.
 
@@ -325,6 +329,7 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 - **Desenvolvimento:** `python -m venv .venv && pip install -e . -e plugins/lute-mandarin -e plugins/lute-korean` → o comando `lutanki` fica disponível.
 - `pyproject.toml` do fork ganha: dependências do §3 e `[project.scripts] lutanki = "lutanki.desktop.main:main"` (o `lute` original continua funcionando no navegador).
 - **Distribuição (depois):** PyInstaller *onedir*, com o arquivo `.desktop` e o ícone em `packaging/`. O tesseract continua vindo do sistema.
+- **Atenção:** o Lute empacota com o `flit`, que inclui um único módulo (`lute`). Em modo editável o pacote `lutanki/` funciona porque a raiz do repositório entra no `sys.path`; para gerar um wheel/instalador será preciso trocar o build (ex.: hatchling com os dois pacotes) ou empacotar só pelo PyInstaller.
 
 ---
 
@@ -343,9 +348,9 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 **Fase 1: base**
 1. Fork no GitHub, clone em `~/Desktop/samuel/lutanki`, remoto `upstream`, venv, `lute` rodando e testes do Lute passando.
 2. `lutanki/desktop`: janela, servidor em thread, perfil persistente, SidePanel com abas.
-3. Ponte QWebChannel + `bridge.js` + sobrescrita do `DictButton` + CSS que esconde os iframes.
-4. Correção do bug do `open_popup`.
-✔ Pronto quando: um dicionário que se recusava a abrir dentro do Lute carrega na barra lateral.
+3. Interceptação das navegações externas → barra lateral; `desktop.js` para reabrir dicionários.
+✔ Pronto quando: um dicionário que se recusava a abrir dentro do Lute carrega na barra lateral. **(Concluída: ver DESENVOLVIMENTO.md.)**
+A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo precisar conversar com o Python (áudio, imagem).
 
 **Fase 2: Anki automático**
 1. Migrações + `lutanki_language_settings` com valores padrão para cada língua existente.
