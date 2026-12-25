@@ -153,54 +153,18 @@ Os sites de áudio são configurados como "dicionários" do Lute com um novo `us
 
 Migrações próprias em `lutanki/db/migrations/lutanki_YYYYMMDD_*.sql`, aplicadas com o `SqliteMigrator(location, repeatable)` do Lute (`lute/db/setup/migrator.py`). O controle fica na tabela `_migrations`, e o prefixo dos arquivos evita colisão com as migrações do Lute. Nenhuma tabela do Lute é alterada.
 
-```sql
--- Configuração do Anki por língua
-CREATE TABLE lutanki_language_settings (
-  LsLgID        INTEGER PRIMARY KEY REFERENCES languages(LgID) ON DELETE CASCADE,
-  LsAnkiEnabled INTEGER NOT NULL DEFAULT 1,
-  LsDeckName    TEXT    NOT NULL,            -- padrão "Lutanki::<LgName>"
-  LsMinStatus   INTEGER NOT NULL DEFAULT 1,  -- envia status entre min e max
-  LsMaxStatus   INTEGER NOT NULL DEFAULT 5,  -- 98 (ignorar) e 99 (conhecida) nunca
-  LsReverse     INTEGER NOT NULL DEFAULT 0,  -- gerar cartão inverso
-  LsTtsVoice    TEXT,                        -- ex. "es-ES-ElviraNeural"
-  LsOcrLang     TEXT                         -- ex. "spa", "chi_sim", "kor"
-);
+Esquema real em [`lutanki/db/migrations/lutanki_20261225_001_anki.sql`](../../lutanki/db/migrations/lutanki_20261225_001_anki.sql) (fase 2):
 
--- Frase de contexto capturada no momento do clique
-CREATE TABLE lutanki_term_context (
-  TcWoID     INTEGER PRIMARY KEY REFERENCES words(WoID) ON DELETE CASCADE,
-  TcSentence TEXT NOT NULL,
-  TcBkID     INTEGER REFERENCES books(BkID) ON DELETE SET NULL,
-  TcPage     INTEGER
-);
+| Tabela | Para quê |
+|---|---|
+| `lutanki_settings` | configurações globais (chave/valor): `anki_enabled`, `ankiconnect_url`, `auto_ankiweb_sync` |
+| `lutanki_language_settings` | por língua: envio ativo, baralho (vazio = `Lutanki::<Língua>`), faixa de níveis, cartão inverso, voz do TTS e idioma do OCR (fases 3–4) |
+| `lutanki_term_context` | frase de contexto do termo (FK para `words`, apaga junto) |
+| `lutanki_pending_context` | frase do último clique numa palavra, à espera de o termo ser salvo (vale por 1 h) |
+| `lutanki_anki_notes` | vínculo termo ↔ nota do Anki + hash do último envio. **Sem FK para `words`**: precisa sobreviver à exclusão do termo, para marcar a nota como removida |
+| `lutanki_sync_queue` | fila de envio, um item por termo (sem FK, pelo mesmo motivo) |
 
--- Áudio do termo (um ativo por termo)
-CREATE TABLE lutanki_term_audio (
-  TaWoID      INTEGER PRIMARY KEY REFERENCES words(WoID) ON DELETE CASCADE,
-  TaFile      TEXT NOT NULL,                 -- relativo a <data>/lutanki/audio
-  TaSourceUrl TEXT,
-  TaKind      TEXT NOT NULL                  -- 'site' | 'commons' | 'tts'
-);
-
--- Vínculo termo ↔ nota do Anki
-CREATE TABLE lutanki_anki_notes (
-  AnWoID     INTEGER PRIMARY KEY REFERENCES words(WoID) ON DELETE CASCADE,
-  AnNoteID   INTEGER NOT NULL,
-  AnDeck     TEXT NOT NULL,
-  AnHash     TEXT NOT NULL,                  -- hash dos campos+mídia enviados
-  AnSyncedAt TEXT NOT NULL
-);
-
--- Fila de envio
-CREATE TABLE lutanki_sync_queue (
-  SqWoID     INTEGER PRIMARY KEY,            -- um item por termo (coalescência)
-  SqAction   TEXT NOT NULL,                  -- 'upsert' | 'removed'
-  SqDueAt    TEXT NOT NULL,                  -- agora + 3 s (debounce)
-  SqAttempts INTEGER NOT NULL DEFAULT 0,
-  SqError    TEXT
-);
-```
-Configurações globais ficam na tabela `settings` do Lute (chave/valor), com prefixo `lutanki.`: `ankiconnect_url` (padrão `http://127.0.0.1:8765`), `note_type` (`Lutanki`), `auto_ankiweb_sync` (1), `reverse_sync` (1), limites da sincronização reversa.
+Mudanças em relação ao rascunho: as configurações globais ficam numa tabela própria (e não na `settings` do Lute, que vai inteira para o JavaScript das páginas); a frase pendente ganhou tabela própria; a tabela de áudio (`lutanki_term_audio`) entra na fase 3.
 
 ---
 
@@ -235,8 +199,9 @@ Configurações globais ficam na tabela `settings` do Lute (chave/valor), com pr
 
 ### 7.4 Gatilho (sem tocar no código de salvar do Lute)
 `anki/queue.py` registra listeners do SQLAlchemy na `db.session`:
-- `before_flush`: coleta os `Term` (`lute/models/term.py`) novos, alterados ou apagados, e também mudanças em `TermImage`, `wordtags` e `wordparents`.
-- `after_flush`: faz `INSERT OR REPLACE` em `lutanki_sync_queue` (com `SqDueAt = agora + 3 s`) na mesma transação.
+- `after_flush` (onde os termos novos já têm ID e as listas new/dirty/deleted ainda valem): coleta os `Term` (`lute/models/term.py`) novos, alterados ou apagados, e as mudanças em `TermImage`; mudanças de etiquetas e pais aparecem como `Term` alterado.
+- Grava na fila (`INSERT … ON CONFLICT DO UPDATE`, com `SqDueAt = agora + 3 s`) na mesma transação, e copia a frase pendente para `lutanki_term_context` se o termo ainda não tiver frase.
+- Qualquer erro no listener é registrado no log e **nunca** interrompe o salvamento do Lute.
 - Os filhos de um pai alterado também entram na fila, porque o campo `Pai` deles muda.
 
 Assim, o formulário do termo, a edição em massa, a importação de CSV e a mudança de nível durante a leitura passam todos pelo mesmo caminho.
@@ -246,11 +211,14 @@ A cada 2 s (ou quando acordado por um evento):
 1. `version` → se `AnkiOffline`, publica o status "Anki fechado · N pendentes" e dorme 15 s.
 2. Pega os itens com `SqDueAt <= agora` (lote de até 25).
 3. Para cada termo:
-   - **Termo apagado, língua desativada ou status fora da faixa** → se já existe nota: adiciona a tag `lutanki::removido` (não apaga). Remove o item da fila.
-   - Senão, monta os campos (`fields.py`). A frase vem de `lutanki_term_context`; se não houver, usa o `SentenceLookup` do Lute (`lute/ankiexport/field_mapping.py`).
+   - **Termo apagado** → se já existe nota: adiciona a tag `lutanki::removido` (não apaga). Remove o item da fila.
+   - **Língua desativada** → nada é enviado.
+   - **Sem nota ainda e status fora da faixa** (98/99 nunca) → nada é criado.
+   - **Nota existente** → é sempre atualizada, inclusive quando a palavra vira "conhecida" (a etiqueta passa a `nivel::conhecida`). Mudou em relação ao rascunho, que marcava essas notas como removidas.
+   - Monta os campos (`fields.py`). A frase vem de `lutanki_term_context`; se não houver, da 1ª referência do termo nos livros (`ReferencesRepository` do Lute).
    - Calcula o hash dos campos + mídia. Se for igual a `AnHash` → nada a fazer.
    - Mídia: `storeMediaFile` com `path` (caminho local absoluto) e nome `lutanki_<sha1>.<ext>` (o nome por conteúdo evita reenviar).
-   - Se existe `AnNoteID` e `notesInfo` o encontra → `updateNoteFields` + `replaceTags`, e `changeDeck` se o baralho mudou.
+   - Se existe `AnNoteID` e `notesInfo` o encontra → `updateNote` (campos + etiquetas) e `changeDeck`. As etiquetas que o usuário pôs na nota no Anki são preservadas; as do Lutanki (`lutanki*`, `nivel::*`) são substituídas.
    - Senão → `findNotes "Key:lt<WoID>"` (recupera o vínculo se o banco local foi perdido); se não achar → `addNote`.
    - Grava em `lutanki_anki_notes` e remove da fila.
 4. Erro → `SqAttempts += 1`, `SqError`, nova tentativa com espera crescente (até 10 min). Depois de 5 falhas o item aparece em destaque na página de status.
@@ -264,9 +232,11 @@ Na inicialização e a cada 30 min, se ativa:
 
 ---
 
-## 8. Frase de contexto
-- `inject/bridge.js` na página de leitura: ao clicar numa palavra, pega o texto do elemento da frase que contém o token (estrutura de `lute/templates/read/textitem.html`) e envia junto com `currentTerm(...)`.
-- O formulário do termo recebe um campo oculto `lutanki_sentence`. Ao salvar, `POST /lutanki/term/<id>/context` grava em `lutanki_term_context` **se ainda não houver frase** (a primeira frase em que você encontrou a palavra é a que vale; um botão "trocar pela frase atual" permite atualizar).
+## 8. Frase de contexto (implementado na fase 2)
+- `inject/desktop.js`, na página de leitura: depois de cada `mouseup` numa palavra (e depois de o Lute tratar a seleção), pega a palavra clicada, ou as palavras selecionadas (`.newmultiterm`), e o texto da frase (`data-sentence-id` + `data-paragraph-id`, montado com o `_get_textitems_text` do próprio Lute). Envia `POST /lutanki/context` com língua, texto, frase, livro e página.
+- O servidor guarda em `lutanki_pending_context`. Quando o termo é salvo, o listener copia a frase para `lutanki_term_context` **se ainda não houver frase**: a primeira frase em que você encontrou a palavra é a que vale.
+- Não foi preciso mexer no formulário do termo. A troca manual da frase fica para depois.
+- Só funciona no app desktop. No Lute pelo navegador, vale a 1ª referência do termo nos livros.
 
 ---
 
@@ -306,7 +276,7 @@ Ponto de entrada: `_get_pdf_content` em `lute/book/service.py` passa a chamar `l
 ## 12. Alterações no núcleo do Lute (lista fechada)
 | Arquivo | Alteração |
 |---|---|
-| `lute/app_factory.py` | chamar `lutanki.init_app(app)` se o pacote existir (2 linhas) |
+| `lute/app_factory.py` | chamar `lutanki.init_app(app)` no fim de `_create_app` (**feito na fase 2**) |
 | `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` |
 | `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr` |
 | `lute/templates/read/term_form_base.html` (ou `term/_form.html`) | incluir `{% include "lutanki/term_extras.html" %}`: player de áudio, campo oculto da frase, área de colar imagem |
@@ -319,6 +289,8 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 ---
 
 ## 13. Telas novas (blueprint `/lutanki`)
+Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Os itens de TTS, OCR e sincronização reversa entram nas fases seguintes.
+
 - **Configurações → Lutanki:** URL do AnkiConnect + "Testar conexão", tipo de nota, sincronização automática com o AnkiWeb, sincronização reversa (limites), e uma tabela por língua (baralho, ativo, faixa de níveis, cartão inverso, voz do TTS, idioma do OCR).
 - **Status do Anki:** pendentes, falhas (com a mensagem de erro e um botão de tentar de novo), último envio, botão "Reenviar tudo desta língua".
 - **Progresso do OCR.**
@@ -358,7 +330,7 @@ A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo pr
 3. Listeners → fila → worker; status na barra inferior.
 4. Captura da frase de contexto.
 5. Tela de configurações e de status.
-✔ Pronto quando: os critérios da fase 2 no PLANO.md passam com o Anki real.
+✔ Pronto quando: os critérios da fase 2 no PLANO.md passam com o Anki real. **(Implementada e testada contra um AnkiConnect falso; falta o teste com o Anki real.)**
 
 Fases 3–6 seguem o PLANO.md, com o detalhamento das seções 5.4–5.5 e 9–11.
 
@@ -367,7 +339,7 @@ Fases 3–6 seguem o PLANO.md, com o detalhamento das seções 5.4–5.5 e 9–1
 ## 17. Decisões padrão (mudáveis)
 | Tema | Padrão escolhido |
 |---|---|
-| Quais níveis vão para o Anki | 1 a 5 (98/99 nunca) |
+| Quais níveis criam nota | 1 a 5 (98/99 nunca); nota existente é sempre atualizada |
 | Termo apagado no Lute | tag `lutanki::removido` no Anki, não apaga |
 | Frase de contexto | a primeira encontrada; troca manual |
 | Sincronização com o AnkiWeb | automática, no máximo 1× a cada 10 min |

@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: Anki{% endblock %}
+{% block header %}Lutanki: Anki{% endblock %}
+
+{% block body %}
+<style>
+  .lutanki-form { max-width: 1000px; }
+  .lutanki-form h2 { margin-top: 1.2em; }
+  .lutanki-form .linha { margin: 0.6em 0; }
+  .lutanki-form input[type=text] { width: 22em; }
+  .lutanki-form table { border-collapse: collapse; margin-top: 0.5em; }
+  .lutanki-form th, .lutanki-form td { padding: 4px 10px; text-align: left; border-bottom: 1px solid #ddd; }
+  .lutanki-form .ajuda { color: #666; font-size: 0.9em; }
+  #teste-resultado { margin-left: 0.8em; }
+</style>
+
+<form method="POST" class="lutanki-form">
+
+  <h2>Conexão com o Anki</h2>
+  <div class="linha">
+    <label><input type="checkbox" name="anki_enabled" {% if anki_enabled %}checked{% endif %}>
+      Enviar automaticamente as palavras salvas para o Anki</label>
+  </div>
+  <div class="linha">
+    <label>URL do AnkiConnect:
+      <input type="text" id="ankiconnect_url" name="ankiconnect_url" value="{{ ankiconnect_url }}"></label>
+    <button type="button" onclick="lutankiTestarAnki()">Testar conexão</button>
+    <span id="teste-resultado"></span>
+    <div class="ajuda">Precisa do Anki Desktop aberto com o add-on
+      <a href="https://ankiweb.net/shared/info/2055492159">AnkiConnect</a> (código 2055492159).</div>
+  </div>
+  <div class="linha">
+    <label><input type="checkbox" name="auto_ankiweb_sync" {% if auto_ankiweb_sync %}checked{% endif %}>
+      Depois de enviar, pedir ao Anki para sincronizar com o AnkiWeb (no máximo a cada 10 minutos)</label>
+  </div>
+
+  <h2>Por língua</h2>
+  <div class="ajuda">Notas novas são criadas só para palavras com nível na faixa escolhida.
+    "Conhecida" e "Ignorar" nunca criam notas. Uma nota que já existe é sempre atualizada.</div>
+  <table>
+    <tr>
+      <th>Língua</th><th>Enviar</th><th>Baralho</th><th>Níveis</th><th>Cartão inverso</th><th></th>
+    </tr>
+    {% for lang, ls in lang_settings %}
+    <tr>
+      <td>{{ lang.name }}</td>
+      <td><input type="checkbox" name="lang_{{ lang.id }}_enabled" {% if ls.anki_enabled %}checked{% endif %}></td>
+      <td><input type="text" name="lang_{{ lang.id }}_deck" value="{{ ls.deck_name_override or '' }}"
+                 placeholder="Lutanki::{{ lang.name }}"></td>
+      <td>
+        <select name="lang_{{ lang.id }}_min">
+          {% for v, label in status_options %}<option value="{{ v }}" {% if v == ls.min_status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        a
+        <select name="lang_{{ lang.id }}_max">
+          {% for v, label in status_options %}<option value="{{ v }}" {% if v == ls.max_status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </td>
+      <td><input type="checkbox" name="lang_{{ lang.id }}_reverse" {% if ls.reverse %}checked{% endif %}></td>
+      <td><button type="button" data-name="{{ lang.name }}" onclick="lutankiReenviar({{ lang.id }}, this.dataset.name)">Reenviar tudo</button></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6">Nenhuma língua cadastrada ainda.</td></tr>
+    {% endfor %}
+  </table>
+
+  <p><button type="submit">Salvar</button>
+    <a href="/lutanki/anki" style="margin-left: 1em">Ver status do envio</a></p>
+</form>
+
+<script>
+  function lutankiTestarAnki() {
+    const el = document.getElementById("teste-resultado");
+    el.textContent = "Testando...";
+    fetch("/lutanki/anki/test", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({url: document.getElementById("ankiconnect_url").value})
+    }).then(r => r.json()).then(d => {
+      el.textContent = d.message;
+      el.style.color = d.ok ? "green" : "#b00";
+    }).catch(e => { el.textContent = "Erro: " + e; el.style.color = "#b00"; });
+  }
+
+  function lutankiReenviar(langid, name) {
+    if (!confirm(`Enviar de novo todas as palavras de ${name}? As notas existentes são atualizadas, as que faltam são criadas.`))
+      return;
+    fetch(`/lutanki/anki/resend/${langid}`, {method: "POST"})
+      .then(r => r.json()).then(d => alert(`${d.count} palavra(s) na fila.`));
+  }
+</script>
+{% endblock %}

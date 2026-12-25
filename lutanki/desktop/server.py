@@ -11,6 +11,7 @@ from waitress import create_server
 
 from lute.app_factory import create_app, data_initialization
 from lute.db import db
+from lutanki.anki.worker import start_worker
 
 log = logging.getLogger(__name__)
 
@@ -30,9 +31,12 @@ class RunningServer:
     app: object
     _server: object
     _thread: threading.Thread
+    worker: object = None
 
     def stop(self):
-        "Fecha o socket; a thread é daemon e termina com o processo."
+        "Para o worker do Anki e fecha o socket (as threads são daemon)."
+        if self.worker is not None:
+            self.worker.stop()
         try:
             self._server.close()
         except Exception:  # pylint: disable=broad-exception-caught
@@ -58,9 +62,10 @@ def _bind(app, port):
         return create_server(app, host=HOST, port=0, threads=8)
 
 
-def start_server(config_path, port=DEFAULT_PORT):
+def start_server(config_path, port=DEFAULT_PORT, anki_worker=True):
     """
     Cria o app do Lute, inicializa os dados e começa a servir numa thread.
+    Também inicia o worker que envia as palavras ao Anki.
 
     O socket já está escutando quando esta função retorna.
     """
@@ -74,4 +79,5 @@ def start_server(config_path, port=DEFAULT_PORT):
     thread.start()
     url = f"http://{HOST}:{actual_port}"
     log.info("Lute servindo em %s", url)
-    return RunningServer(url, actual_port, app, server, thread)
+    worker = start_worker(app) if anki_worker else None
+    return RunningServer(url, actual_port, app, server, thread, worker)

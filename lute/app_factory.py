@@ -352,6 +352,11 @@ def _create_app(app_config, extra_config):
     if app_config.is_test_db:
         app.register_blueprint(dev_api_bp)
 
+    # Lutanki: Anki automático, rotas /lutanki (ver docs/lutanki).
+    from lutanki import init_app as lutanki_init_app  # pylint: disable=import-outside-toplevel
+
+    lutanki_init_app(app)
+
     return app
 
 

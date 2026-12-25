@@ -31,7 +31,7 @@ def fixture_qapp():
 @pytest.fixture(name="server", scope="module")
 def fixture_server():
     "Servidor do Lute com a configuração de testes, numa porta livre."
-    srv = start_server(AppConfig.default_config_filename(), port=0)
+    srv = start_server(AppConfig.default_config_filename(), port=0, anki_worker=False)
     yield srv
     srv.stop()
 

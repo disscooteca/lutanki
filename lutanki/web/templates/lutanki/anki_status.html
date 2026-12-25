@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: status do Anki{% endblock %}
+{% block header %}Lutanki: status do Anki{% endblock %}
+
+{% block body %}
+<style>
+  .lutanki-status { max-width: 1000px; }
+  .lutanki-status .estado { font-size: 1.2em; margin: 0.6em 0; }
+  .lutanki-status table { border-collapse: collapse; margin-top: 0.5em; }
+  .lutanki-status th, .lutanki-status td { padding: 4px 10px; text-align: left; border-bottom: 1px solid #ddd; }
+  .lutanki-status .falhou { color: #b00; }
+  .lutanki-status .ajuda { color: #666; font-size: 0.9em; }
+</style>
+
+<div class="lutanki-status">
+  <div class="estado" id="estado">Carregando...</div>
+  <div id="detalhes"></div>
+  <p>
+    <button type="button" onclick="lutankiPost('/lutanki/anki/send_now')">Enviar agora</button>
+    <button type="button" onclick="lutankiPost('/lutanki/anki/retry')">Tentar de novo os que falharam</button>
+    <a href="/lutanki/settings" style="margin-left: 1em">Configurações</a>
+  </p>
+
+  <h3>Problemas</h3>
+  <div id="erros" class="ajuda">Nenhum.</div>
+
+  <h3>Últimos envios</h3>
+  <div id="recentes" class="ajuda">Nenhum nesta sessão.</div>
+</div>
+
+<script>
+  const ESTADOS = {
+    starting: "Iniciando...",
+    online: "✅ Anki conectado",
+    offline: "⏸ Anki fechado: as palavras ficam na fila e são enviadas quando ele abrir",
+    disabled: "⏹ Envio ao Anki desativado nas configurações",
+    error: "⚠ Erro",
+    no_worker: "ℹ O envio ao Anki só roda no app desktop (comando lutanki)"
+  };
+
+  function esc(s) {
+    const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML;
+  }
+
+  function hora(t) {
+    return t ? new Date(t * 1000).toLocaleTimeString() : "—";
+  }
+
+  function lutankiPost(url) {
+    fetch(url, {method: "POST"}).then(() => setTimeout(atualizar, 800));
+  }
+
+  function atualizar() {
+    fetch("/lutanki/anki/status.json").then(r => r.json()).then(st => {
+      document.getElementById("estado").textContent =
+        (ESTADOS[st.state] || st.state) + (st.message && st.state !== "offline" ? `: ${st.message}` : "");
+      document.getElementById("detalhes").innerHTML =
+        `Na fila: <b>${st.pending}</b> · com falha: <b>${st.failed}</b> · ` +
+        `enviadas nesta sessão: <b>${st.sent_total ?? 0}</b> · último envio: ${hora(st.last_sent_at)} · ` +
+        `última sincronização com o AnkiWeb: ${hora(st.last_ankiweb_sync_at)}`;
+
+      const erros = st.errors || [];
+      document.getElementById("erros").innerHTML = erros.length == 0 ? "Nenhum." :
+        "<table><tr><th>Palavra</th><th>Língua</th><th>Tentativas</th><th>Erro</th></tr>" +
+        erros.map(e => `<tr class="${e.failed ? 'falhou' : ''}"><td>${esc(e.term)}</td><td>${esc(e.language)}</td>` +
+          `<td>${e.attempts}</td><td>${esc(e.error)}</td></tr>`).join("") + "</table>";
+
+      const rec = st.recent || [];
+      document.getElementById("recentes").innerHTML = rec.length == 0 ? "Nenhum nesta sessão." :
+        "<table><tr><th>Palavra</th><th>Língua</th><th>Hora</th></tr>" +
+        rec.map(r => `<tr><td>${esc(r.term)}</td><td>${esc(r.language)}</td><td>${hora(r.at)}</td></tr>`).join("") +
+        "</table>";
+    });
+  }
+
+  atualizar();
+  setInterval(atualizar, 3000);
+</script>
+{% endblock %}

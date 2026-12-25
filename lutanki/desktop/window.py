@@ -2,15 +2,43 @@
 Janela principal: leitor do Lute à esquerda, barra lateral à direita.
 """
 
-from PySide6.QtCore import QSettings, Qt, QUrl
+import logging
+import urllib.request
+
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QLabel, QMainWindow, QSplitter
+from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QSplitter
 
 from lute import __version__ as lute_version
 from lutanki import __version__ as lutanki_version
 from lutanki.desktop.pages import LutePage
 from lutanki.desktop.sidepanel import SidePanel
+
+log = logging.getLogger(__name__)
+
+_ANKI_STATES = {
+    "starting": "iniciando",
+    "online": "conectado",
+    "offline": "fechado",
+    "disabled": "desativado",
+    "error": "erro",
+}
+
+
+def anki_status_text(status):
+    "Texto curto do estado do Anki para a barra de status."
+    if status is None:
+        return "Anki: —"
+    state = _ANKI_STATES.get(status.get("state"), status.get("state", "?"))
+    parts = [f"Anki: {state}"]
+    pending = status.get("pending") or 0
+    failed = status.get("failed") or 0
+    if pending:
+        parts.append(f"{pending} na fila")
+    if failed:
+        parts.append(f"{failed} com falha")
+    return " · ".join(parts)
 
 
 class MainWindow(QMainWindow):
@@ -44,6 +72,16 @@ class MainWindow(QMainWindow):
         )
         self.statusBar().addPermanentWidget(status)
 
+        self.anki_button = QPushButton(anki_status_text(None), self)
+        self.anki_button.setFlat(True)
+        self.anki_button.setToolTip("Status do envio ao Anki")
+        self.anki_button.clicked.connect(lambda: self.open_lute_path("/lutanki/anki"))
+        self.statusBar().addWidget(self.anki_button)
+        self._anki_timer = QTimer(self)
+        self._anki_timer.timeout.connect(self.refresh_anki_status)
+        self._anki_timer.start(2000)
+
+        self._add_menu()
         self._add_shortcuts()
         self._restore_state()
 
@@ -70,7 +108,44 @@ class MainWindow(QMainWindow):
         else:
             self.splitter.setSizes([sum(sizes), 0])
 
+    # Anki ---------------------------------------------------------------
+
+    def refresh_anki_status(self):
+        "Atualiza o texto do estado do Anki na barra de status."
+        worker = getattr(self._server, "worker", None)
+        status = worker.status() if worker is not None else None
+        self.anki_button.setText(anki_status_text(status))
+
+    def open_lute_path(self, path):
+        "Abre uma página do Lute (ex. /lutanki/settings) na janela principal."
+        self.lute_view.setUrl(QUrl(self._server.url + path))
+
+    def send_to_anki_now(self):
+        "Processa a fila do Anki agora, sem esperar."
+        try:
+            req = urllib.request.Request(
+                self._server.url + "/lutanki/anki/send_now", data=b"", method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+        except OSError:
+            log.exception("Falha ao pedir o envio ao Anki")
+        self.statusBar().showMessage("Enviando ao Anki...", 3000)
+
     # Janela --------------------------------------------------------------
+
+    def _add_menu(self):
+        menu = self.menuBar().addMenu("&Lutanki")
+        menu.addAction("Início do Lute", lambda: self.open_lute_path("/"))
+        menu.addSeparator()
+        menu.addAction(
+            "Configurações do Anki...", lambda: self.open_lute_path("/lutanki/settings")
+        )
+        menu.addAction("Status do Anki", lambda: self.open_lute_path("/lutanki/anki"))
+        menu.addAction("Enviar ao Anki agora", self.send_to_anki_now)
+        menu.addSeparator()
+        menu.addAction("Mostrar/ocultar barra lateral (F9)", self.toggle_side)
+        menu.addAction("Sair", self.close)
 
     def _add_shortcuts(self):
         toggle = QShortcut(QKeySequence(Qt.Key.Key_F9), self)
