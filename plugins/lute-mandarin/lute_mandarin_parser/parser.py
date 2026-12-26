@@ -23,8 +23,13 @@ class MandarinParser(AbstractParser):
     using the jieba library for text segmentation.
 
     The user can add some exceptions to the "parsing_exceptions.txt"
-    data file.
+    data file, and words that must never be split to "user_words.txt"
+    (Lutanki).
     """
+
+    # Lutanki: palavra de user_words.txt -> frequência original no jieba.
+    _user_words = {}
+    _user_words_stamp = None
 
     @classmethod
     def name(cls):
@@ -56,6 +61,12 @@ class MandarinParser(AbstractParser):
         return os.path.join(cls.data_directory, "parser_exceptions.txt")
 
     @classmethod
+    def user_words_file(cls):
+        """Full path to the "always join" file (Lutanki): one word per
+        line; jieba never splits these words."""
+        return os.path.join(cls.data_directory, "user_words.txt")
+
+    @classmethod
     def init_data_directory(cls):
         "Set up necessary files."
         fp = cls.parser_exceptions_file()
@@ -65,6 +76,41 @@ class MandarinParser(AbstractParser):
                 f.write("# Place each rule on a separate line. e.g.:\n")
                 f.write("# 清华,大学\n")
                 f.write("# Lines preceded with # are ignored.\n")
+        uw = cls.user_words_file()
+        if not os.path.exists(uw):
+            with open(uw, "w", encoding="utf8") as f:
+                f.write("# Lutanki: palavras que o jieba nunca deve separar.\n")
+                f.write("# Uma por linha. Linhas com # são ignoradas.\n")
+
+    @classmethod
+    def _sync_user_words(cls):
+        """Lutanki: apply user_words.txt to jieba, re-reading it only when
+        it changes. Words removed from the file get their original
+        frequency back."""
+        if cls.data_directory is None:
+            return
+        fp = cls.user_words_file()
+        try:
+            st = os.stat(fp)
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            stamp = None
+        if stamp == cls._user_words_stamp:
+            return
+        cls._user_words_stamp = stamp
+        words = set()
+        if stamp is not None:
+            with open(fp, "r", encoding="utf8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        words.add(line.split()[0])
+        jieba.initialize()
+        for w in set(cls._user_words) - words:
+            jieba.add_word(w, cls._user_words.pop(w) or 0)
+        for w in words - set(cls._user_words):
+            cls._user_words[w] = jieba.get_FREQ(w)
+            jieba.add_word(w)
 
     @classmethod
     def _build_parser_exceptions_map(cls):
@@ -103,6 +149,7 @@ class MandarinParser(AbstractParser):
         Returns ParsedToken array for given language.
         """
 
+        self._sync_user_words()
         exceptions_map = self._build_parser_exceptions_map()
 
         # Ensure standard carriage returns so that paragraph
@@ -133,6 +180,8 @@ class MandarinParser(AbstractParser):
         Returns None if the text is all Chinese characters, or the pinyin
         doesn't add value (same as text).
         """
+        # Lutanki: multi-word terms have zero-width spaces between tokens.
+        text = text.replace("\u200b", "")
         # Use pypinyin to get the pinyin of the text
         pinyin_list = pinyin(text)
         # Flatten the list of lists to a single list

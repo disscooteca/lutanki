@@ -28,7 +28,7 @@ from sqlalchemy import text
 
 from lute.db import db
 from lute.models.language import Language
-from lutanki import settings as lsettings
+from lutanki import chinese, settings as lsettings
 from lutanki.audio import service, store, tts
 from lutanki.languages import default_audio_sites
 from lutanki.web.routes import bp
@@ -331,4 +331,10 @@ def term_extras(term):
         "sites": _audio_sites(language),
         "tts_voice": lsettings.get_language_settings(db.session, language).tts_voice,
         "tts_available": tts.available(),
+        # Chinês: botões "Juntar sempre" / "Separar…" (só com o parser jieba).
+        "zh": (
+            chinese.form_actions(getattr(term, "text", None))
+            if chinese.uses_mandarin_parser(language)
+            else {}
+        ),
     }

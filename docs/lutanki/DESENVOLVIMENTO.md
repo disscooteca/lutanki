@@ -13,10 +13,10 @@ git config submodule.lute/db/language_defs.url https://github.com/LuteOrg/lute-l
 git submodule update --init
 
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev,desktop]"
+.venv/bin/pip install -e ".[dev,desktop,chinese]" -e plugins/lute-mandarin
 
 # OCR de PDF escaneado: o Tesseract e os idiomas que você usa
-sudo apt install tesseract-ocr tesseract-ocr-spa tesseract-ocr-deu tesseract-ocr-chi-sim tesseract-ocr-kor
+sudo apt install tesseract-ocr tesseract-ocr-spa tesseract-ocr-deu tesseract-ocr-chi-sim tesseract-ocr-chi-tra
 ```
 
 Configuração de desenvolvimento/testes em `lute/config/config.yml` (não versionada):
@@ -38,13 +38,13 @@ DATAPATH: /caminho/para/lutanki/data
 - Porta local padrão: 5101 (o Lute no navegador usa 5001). Se estiver ocupada, usa uma livre.
 - **F9** mostra/recolhe a barra lateral; **F5** recarrega o Lute.
 - O Lute original continua disponível no navegador: `.venv/bin/lute`.
-- Menu **Lutanki**: configurações (Anki, áudio e OCR), status do Anki, "Enviar ao Anki agora", "Importar PDF escaneado (OCR)".
+- Menu **Lutanki**: configurações, status do Anki, "Enviar ao Anki agora", "Importar PDF escaneado (OCR)", "Chinês: segmentação".
 
 ## Ligar o Anki
 
 1. Instale o [Anki Desktop](https://apps.ankiweb.net/) e entre na sua conta do AnkiWeb (Sincronizar).
 2. No Anki: *Ferramentas → Complementos → Obter complementos…* → código **2055492159** (AnkiConnect). Reinicie o Anki.
-3. Deixe o Anki aberto e abra o Lutanki. A barra de status deve mostrar "Anki: conectado". Em *Lutanki → Configurações (Anki e áudio)*, o botão "Testar conexão" confirma.
+3. Deixe o Anki aberto e abra o Lutanki. A barra de status deve mostrar "Anki: conectado". Em *Lutanki → Configurações*, o botão "Testar conexão" confirma.
 4. Salve uma palavra durante a leitura. Em poucos segundos ela aparece no baralho `Lutanki::<Língua>` do Anki, que sincroniza com o AnkiWeb (no máximo a cada 10 min).
 
 - O Lutanki não precisa da configuração de CORS do AnkiConnect: o envio sai do servidor Python, não do navegador.
@@ -73,11 +73,22 @@ Para livros digitalizados, em que cada página é uma foto e não há texto para
 4. No fim aparece o texto para revisar: corte o sumário ou o índice e corrija o que estiver errado. **Criar o livro** abre a leitura.
 
 - **Limpeza automática** (também nos PDFs com texto normal): tira cabeçalhos e rodapés repetidos e os números de página, junta as palavras cortadas por hífen no fim da linha e refaz os parágrafos. Em chinês e japonês, tira os espaços que o OCR põe entre os caracteres.
-- **Layout:** "Uma coluna" (padrão) serve para livros. "Automático" detecta colunas (revistas), mas falha no coreano.
+- **Layout:** "Uma coluna" (padrão) serve para livros. "Automático" detecta colunas (revistas), mas às vezes lê bem menos.
 - **"Fazer OCR em todas as páginas"**: para PDFs escaneados que já vêm com um texto embutido ruim.
 - Uma importação interrompida (app fechado, erro, idioma faltando) fica em *Importações em aberto*, na mesma página. **Continuar** lê só as páginas que faltam. Importações esquecidas são apagadas depois de 14 dias.
 - Os arquivos de trabalho ficam em `<DATAPATH>/lutanki_ocr/` e são apagados quando o livro é criado.
 - Outro Tesseract (ex. compilado à mão): `LUTANKI_TESSERACT=/caminho/do/tesseract`.
+
+## Chinês
+
+1. Instale o parser (já incluso no comando de preparação acima): `.venv/bin/pip install -e ".[chinese]" -e plugins/lute-mandarin`. Reabra o app.
+2. Em *Languages → Load predefined language*, escolha **Mandarin Chinese** (separa as palavras com o jieba e mostra o pinyin). **Classical Chinese** lê caractere a caractere.
+3. Em *Lutanki → Configurações*, coluna **Escrita**: escolha se os livros devem virar **simplificado** ou **tradicional** ao importar (ou "manter como está"). Escolha antes de importar: palavras já salvas não são convertidas. Com tradicional, o OCR padrão vira `chi_tra`.
+
+- **Palavra cortada errado** pelo separador: selecione os pedaços na leitura (arraste por cima) para criar um termo único e clique em **Juntar sempre «…»** no formulário. Para o contrário, numa palavra que não deveria estar junta, **Separar…** pede as partes (ex. `清华,大学`). Vale ao reabrir a página.
+- As duas listas ficam em *Lutanki → Chinês: segmentação*, para editar à mão.
+- **Pinyin:** o Lute preenche sozinho (com os acentos de tom). No cartão do Anki, o pinyin e os caracteres saem coloridos pelo tom: 1 vermelho, 2 laranja, 3 verde, 4 azul, neutro cinza. O estilo é acrescentado ao tipo de nota `Lutanki` sem apagar o seu.
+- **Dicionário:** a definição pronta usa o Yabla, que às vezes mostra uma verificação do Cloudflare antes de abrir. O [MDBG](https://www.mdbg.net/chinese/dictionary?page=worddict&wdqb=[LUTE]) é uma boa alternativa: troque a URL em *Languages → Mandarin Chinese → Edit*.
 
 ## Testes
 
@@ -89,6 +100,7 @@ Para livros digitalizados, em que cada página é uma foto e não há texto para
 - Os testes da casca desktop usam o QtWebEngine de verdade, sem janela (`QT_QPA_PLATFORM=offscreen`).
 - Os testes do Anki usam um AnkiConnect falso em memória (`tests/lutanki/fake_anki.py`).
 - Os testes do OCR usam um Tesseract falso e PDFs gerados na hora (`tests/lutanki/pdfmaker.py`). O teste com o Tesseract de verdade roda só se ele estiver instalado com o idioma `spa`; senão aparece como *skipped*.
+- Os testes do chinês (`test_chinese.py`) precisam do plugin `lute-mandarin` instalado. Testes do próprio plugin: `cd plugins/lute-mandarin && ../../.venv/bin/pytest tests`.
 - **Falhas esperadas:** 7 testes de japonês, porque o MeCab não está instalado. O japonês não está nos planos; para fazê-los passar, instale `mecab` e `libmecab-dev`.
 
 ## Acompanhar o Lute original
@@ -105,5 +117,6 @@ As alterações no núcleo do Lute estão listadas na seção 12 da [ESPECIFICAC
 - **Fase 1 (base): concluída.** Janela desktop, servidor em thread, perfil persistente, barra lateral com abas, dicionários (embutidos e pop-up) e links externos abrindo na barra lateral.
 - **Fase 2 (Anki automático): implementada.** Fila alimentada pelo salvamento de termos, worker com AnkiConnect, um baralho por língua, tipo de nota `Lutanki`, frase de contexto, imagem, páginas de configuração e status. Testada contra um AnkiConnect falso (`tests/lutanki/fake_anki.py`); falta o teste com o Anki real.
 - **Fase 3 (áudio): implementada.** Áudios detectados nas abas da barra lateral com "Usar este", botões de sites de pronúncia no formulário (dicionários "Audio" do Lute, Forvo por padrão), voz sintética (edge-tts), envio de arquivo, áudio no cartão do Anki; imagem por clique direito e por colar. Testada com sites e Anki falsos e de ponta a ponta na janela (sem tela); falta usar com o Forvo e o Anki reais.
-- **Fase 4 (OCR): implementada.** Detecção de páginas escaneadas, OCR em segundo plano com o Tesseract (retomável), revisão do texto antes de criar o livro, limpeza do texto de qualquer PDF, idioma do OCR por língua, desvio automático a partir do "New book" do Lute. Testada com o Tesseract 5.3.4 real (espanhol, alemão, chinês e coreano em PDFs gerados) e de ponta a ponta na janela; falta usar com livros escaneados de verdade.
-- Próxima: **fase 5 (chinês/coreano)**. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).
+- **Fase 4 (OCR): implementada.** Detecção de páginas escaneadas, OCR em segundo plano com o Tesseract (retomável), revisão do texto antes de criar o livro, limpeza do texto de qualquer PDF, idioma do OCR por língua, desvio automático a partir do "New book" do Lute. Testada com o Tesseract 5.3.4 real (espanhol, alemão e chinês em PDFs gerados) e de ponta a ponta na janela; falta usar com livros escaneados de verdade.
+- **Fase 5 (chinês): implementada.** Plugin do mandarim instalado, escrita simplificada/tradicional na importação (opencc), segmentação corrigível ("Juntar sempre" / "Separar…" no formulário e a página de listas), pinyin colorido pelo tom no cartão do Anki. Testada com o jieba e o opencc reais e de ponta a ponta na janela; as cores no Anki, só contra o Anki falso.
+- Próxima: **fase 6 (extras: sincronização de volta do Anki, estatísticas, backup)**. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).

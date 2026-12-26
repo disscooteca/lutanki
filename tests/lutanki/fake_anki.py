@@ -14,6 +14,7 @@ class FakeAnkiState:
     def __init__(self):
         self.decks = {"Default"}
         self.models = {}  # nome -> campos
+        self.styles = {}  # nome -> css
         self.notes = {}  # id -> {deck, model, fields, tags, cards}
         self.media = {}  # nome -> caminho
         self.actions = []
@@ -53,9 +54,16 @@ class FakeAnkiState:
     def a_modelFieldNames(self, modelName):  # noqa: N802,N803
         return list(self.models[modelName])
 
-    def a_createModel(self, modelName, inOrderFields, **_):  # noqa: N802,N803
+    def a_createModel(self, modelName, inOrderFields, css="", **_):  # noqa: N802,N803
         self.models[modelName] = list(inOrderFields)
+        self.styles[modelName] = css
         return {}
+
+    def a_modelStyling(self, modelName):  # noqa: N802,N803
+        return {"css": self.styles.get(modelName, "")}
+
+    def a_updateModelStyling(self, model):  # noqa: N802
+        self.styles[model["name"]] = model["css"]
 
     def a_modelFieldAdd(self, modelName, fieldName, index):  # noqa: N802,N803
         self.models[modelName].insert(index, fieldName)

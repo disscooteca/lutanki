@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from lute.db import db
 from lute.models.language import Language
-from lutanki import settings as lsettings
+from lutanki import chinese, settings as lsettings
 from lutanki.anki.client import AnkiConnectClient, AnkiError, AnkiOffline
 from lutanki.anki.queue import enqueue_language, pending_count, save_pending_context
 from lutanki.anki.worker import FAILED_AFTER, get_worker
@@ -163,6 +163,12 @@ def anki_test():
 # Configurações -------------------------------------------------------------
 
 
+def _script_value(value):
+    "Valor do campo Escrita (só as chaves conhecidas)."
+    value = (value or "").strip()
+    return value if value in chinese.SCRIPTS else ""
+
+
 def _status_options():
     return [(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")]
 
@@ -199,6 +205,7 @@ def lutanki_settings():
                 reverse=f.get(prefix + "reverse") == "on",
                 tts_voice_override=f.get(prefix + "voice"),
                 ocr_lang_override=f.get(prefix + "ocr"),
+                script=_script_value(f.get(prefix + "script")),
             )
             lsettings.save_language_settings(session, ls)
         session.commit()
@@ -211,6 +218,7 @@ def lutanki_settings():
     lang_settings = [
         (lang, lsettings.get_language_settings(session, lang)) for lang in languages
     ]
+    chinese_ids = {lang.id for lang in languages if chinese.is_chinese(lang)}
     return render_template(
         "lutanki/settings.html",
         anki_enabled=lsettings.get_bool(session, "anki_enabled"),
@@ -218,4 +226,6 @@ def lutanki_settings():
         auto_ankiweb_sync=lsettings.get_bool(session, "auto_ankiweb_sync"),
         lang_settings=lang_settings,
         status_options=_status_options(),
+        chinese_ids=chinese_ids,
+        script_labels=chinese.SCRIPT_LABELS,
     )

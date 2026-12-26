@@ -33,6 +33,14 @@
   <input type="file" accept="audio/*" id="lutanki-audio-input" style="display: none">
   <button type="button" class="lx-btn" id="lutanki-audio-remove" title="Tirar o áudio deste termo"
           {% if not lx.audio %}style="display: none"{% endif %}>✕</button>
+  {% if lx.zh.join %}
+  <button type="button" class="lx-btn" id="lutanki-zh-join" data-word="{{ lx.zh.join }}"
+          title="O separador de palavras (jieba) nunca mais vai cortar esta palavra. Vale ao reabrir a página.">Juntar sempre «{{ lx.zh.join }}»</button>
+  {% endif %}
+  {% if lx.zh.split %}
+  <button type="button" class="lx-btn" id="lutanki-zh-split" data-word="{{ lx.zh.split }}"
+          title="Separar esta palavra em partes, ex. {{ lx.zh.split | join(',') }}. Vale ao reabrir a página.">Separar…</button>
+  {% endif %}
   <span id="lutanki-audio-msg"></span>
 </div>
 
@@ -207,6 +215,31 @@
       showMessage("Não consegui colar a imagem: " + e);
     }
   });
+
+  // Chinês: corrigir a separação das palavras.
+  const zhJoin = document.getElementById("lutanki-zh-join");
+  if (zhJoin) {
+    zhJoin.addEventListener("click", async () => {
+      const data = await post("/lutanki/zh/join", { text: zhJoin.dataset.word });
+      if (data.ok) {
+        showMessage(data.message, true);
+      }
+    });
+  }
+  const zhSplit = document.getElementById("lutanki-zh-split");
+  if (zhSplit) {
+    zhSplit.addEventListener("click", async () => {
+      const word = zhSplit.dataset.word;
+      const parts = window.prompt(`Separar «${word}» em (use vírgulas):`, Array.from(word).join(","));
+      if (!parts) {
+        return;
+      }
+      const data = await post("/lutanki/zh/split", { text: word, parts: parts });
+      if (data.ok) {
+        showMessage(data.message, true);
+      }
+    });
+  }
 })();
 </script>
 {% endif %}

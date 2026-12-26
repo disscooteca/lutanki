@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import text
 
 from lute.term.model import ReferencesRepository
+from lutanki import chinese
 from lutanki.anki.notetype import FIELDS
 from lutanki.audio.service import term_audio_file
 from lutanki.audio.store import AudioError, audio_path
@@ -189,6 +190,22 @@ def _parents_text(term):
     return "<br>".join(parts)
 
 
+def _term_html(term):
+    "Texto do termo; no chinês, cada caractere colorido pelo tom."
+    plain = plain_term_text(term)
+    if chinese.is_chinese(term.language):
+        return chinese.color_hanzi(plain)
+    return html.escape(plain)
+
+
+def _reading_html(term):
+    "Leitura (romanização); no chinês, cada sílaba do pinyin colorida pelo tom."
+    reading = term.romanization or ""
+    if chinese.is_chinese(term.language):
+        return chinese.color_reading(reading)
+    return html.escape(reading)
+
+
 def build_note(session, term, lang_settings, datapath):
     "Monta a NotePayload de um termo."
     sentence, source = get_context(session, term)
@@ -206,8 +223,8 @@ def build_note(session, term, lang_settings, datapath):
 
     values = {
         "Key": f"lt{term.id}",
-        "Termo": html.escape(plain_term_text(term)),
-        "Leitura": html.escape(term.romanization or ""),
+        "Termo": _term_html(term),
+        "Leitura": _reading_html(term),
         "Traducao": _escape_multiline(term.translation),
         "Pai": _parents_text(term),
         "Frase": sentence,

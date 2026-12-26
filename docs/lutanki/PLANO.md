@@ -6,7 +6,7 @@ Você usava o **Lute** (Learning Using Texts) para ler livros em outras línguas
 2. um **seletor de áudio**, como o do dicionário: abrir um site com a pronúncia, clicar no áudio certo e ele vir junto para o cartão;
 3. ler também **PDFs escaneados** (páginas que são foto), que o Lute não lê.
 
-Decisões tomadas: **fork do Lute v3** (código aberto, licença MIT, Python/Flask), **app desktop**, línguas **europeias + chinês/coreano**, **sem importar dados antigos**. As escolhas técnicas finas (bibliotecas, versões) ficam para a fase de especificação.
+Decisões tomadas: **fork do Lute v3** (código aberto, licença MIT, Python/Flask), **app desktop**, línguas **europeias + chinês**, **sem importar dados antigos**. As escolhas técnicas finas (bibliotecas, versões) ficam para a fase de especificação.
 
 ## Dá para fazer? Sim, com uma ressalva
 | Desejo | Viável? | Como |
@@ -16,7 +16,7 @@ Decisões tomadas: **fork do Lute v3** (código aberto, licença MIT, Python/Fla
 | Imagem sem ir ao Google | Sim (o Lute já faz) | Mantém a busca do Lute e adiciona colar da área de transferência e clique direito → "usar esta imagem" na barra lateral. |
 | Dicionário na barra lateral | Sim, e melhor que no Lute | No Lute o dicionário abre num *iframe*, e muitos sites bloqueiam isso (cabeçalho `X-Frame-Options`); **era por isso que alguns não funcionavam**. No desktop, a barra lateral é uma janela de navegador de verdade, e qualquer site abre. |
 | Seletor de áudio | Sim | O site de pronúncia (Forvo, Wiktionary etc.) abre na barra lateral; o app **observa os arquivos de áudio que a página carrega** (.mp3/.ogg) quando você clica em ouvir e mostra um botão "usar este áudio". Também terá TTS (voz sintética) como plano B. |
-| PDF escaneado | Sim | OCR (Tesseract, com pacotes de idioma, incluindo chinês e coreano) quando o PDF não tem camada de texto. |
+| PDF escaneado | Sim | OCR (Tesseract, com pacotes de idioma, incluindo chinês) quando o PDF não tem camada de texto. |
 
 **O que o Lute v3 já tem** (reaproveitar, não refazer): leitor com níveis 1–5 / "conhecida" / "ignorar", notas, termo-pai (ligar conjugações à raiz), expressões de várias palavras, dicionários por URL com `###`, busca de imagem, importação de txt/epub/pdf/srt, plugin para mandarim, e **exportação para o Anki via AnkiConnect** ([manual](https://luteorg.github.io/lute-manual/usage/ankiexport/index.html)). Só que essa exportação é manual, exige baralho e tipo de nota já criados no Anki e não tem campo de áudio. O fork automatiza e completa isso.
 
@@ -57,7 +57,6 @@ Campos: `LuteID` (identificador estável, para **atualizar** em vez de duplicar)
 - **Sincronização de volta (Anki → leitor):** ler os intervalos de revisão no Anki e subir o nível da palavra no leitor (ex.: intervalo ≥ 21 dias → nível 5). Assim o leitor reflete o que você de fato sabe.
 - **Regras de envio:** escolher quais níveis vão para o Anki (ex.: só 1–3; "conhecida"/"ignorar" nunca).
 - **Chinês:** pinyin automático com tons, segmentação de palavras corrigível (juntar/separar quando o separador errar) e opção simplificado/tradicional.
-- **Coreano:** o texto tem espaços, mas as partículas grudam na palavra (학교에서 = 학교 + 에서). Recomendo um analisador morfológico (ex.: Kiwi) como plugin, para sugerir a forma de dicionário como termo-pai.
 
 **Prioridade média**
 - **Fontes de áudio em camadas:** 1) seletor no site (Forvo, Wiktionary); 2) busca automática no Wikimedia Commons/Lingua Libre (gratuito, com API); 3) TTS como último recurso.
@@ -81,7 +80,7 @@ Campos: `LuteID` (identificador estável, para **atualizar** em vez de duplicar)
 2. **Anki automático:** criar baralho por língua e tipo de nota, enviar/atualizar ao salvar, fila de pendências, frase de contexto.
 3. **Áudio:** aba de áudio com captura do clique, armazenamento local, envio ao Anki, TTS de reserva.
 4. **OCR:** detectar PDF sem texto, aplicar OCR, tela de revisão.
-5. **Chinês/coreano:** pinyin, segmentação corrigível, analisador do coreano.
+5. **Chinês:** pinyin com tons (colorido no cartão), segmentação corrigível, simplificado/tradicional.
 6. **Extras:** sincronização de volta do Anki, estatísticas, backup.
 
 ## Verificação (critérios de pronto por fase)
@@ -89,6 +88,7 @@ Campos: `LuteID` (identificador estável, para **atualizar** em vez de duplicar)
 - Fase 2: salvar uma palavra em espanhol e outra em chinês → aparecem em `Lutanki::Espanhol` e `Lutanki::Chinês`. Editar a palavra → a nota é atualizada, não duplicada. Com o Anki fechado → entra na fila; ao abrir → é enviada.
 - Fase 3: escolher um áudio no Forvo/Wiktionary → toca no Anki Desktop e, depois de sincronizar, no AnkiDroid/AnkiMobile.
 - Fase 4: importar um PDF escaneado em alemão e outro em chinês → texto legível e clicável.
+- Fase 5: um livro chinês em tradicional importado como simplificado (ou o contrário); uma palavra que o jieba cortou errado, corrigida com "Juntar sempre", aparece inteira ao reabrir a página; o cartão do Anki mostra o pinyin com tons, colorido.
 - Ponta a ponta: ler uma página, registrar 5 palavras com imagem e áudio, sincronizar o Anki e estudar no celular.
 
 ## Próximo passo

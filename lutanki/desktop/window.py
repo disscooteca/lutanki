@@ -216,7 +216,7 @@ class MainWindow(QMainWindow):
         menu.addAction("Início do Lute", lambda: self.open_lute_path("/"))
         menu.addSeparator()
         menu.addAction(
-            "Configurações (Anki, áudio e OCR)...",
+            "Configurações...",
             lambda: self.open_lute_path("/lutanki/settings"),
         )
         menu.addAction("Status do Anki", lambda: self.open_lute_path("/lutanki/anki"))
@@ -225,6 +225,9 @@ class MainWindow(QMainWindow):
         menu.addAction(
             "Importar PDF escaneado (OCR)...",
             lambda: self.open_lute_path("/lutanki/ocr"),
+        )
+        menu.addAction(
+            "Chinês: segmentação...", lambda: self.open_lute_path("/lutanki/zh")
         )
         menu.addSeparator()
         menu.addAction("Mostrar/ocultar barra lateral (F9)", self.toggle_side)

@@ -13,7 +13,7 @@ def test_settings_page_and_save(client, spanish):
     lang_id = spanish.id
     resp = client.get("/lutanki/settings")
     assert resp.status_code == 200
-    assert "Lutanki: Anki".encode() in resp.data
+    assert "Lutanki: configurações".encode() in resp.data
     assert b"Lutanki::Spanish" in resp.data
     assert b'placeholder="es-ES-ElviraNeural"' in resp.data
 

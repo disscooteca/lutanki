@@ -70,16 +70,35 @@ CSS = """.card {
 .fonte { font-size: 13px; color: #888; margin-top: 1em; }
 """
 
+# Cores dos tons do chinês (as do Pleco). Acrescentado ao estilo de um tipo de
+# nota que já existe, sem apagar personalizações.
+TONE_CSS_MARKER = "/* lutanki: tons */"
+TONE_CSS = f"""{TONE_CSS_MARKER}
+.tom1 {{ color: #e30000; }}
+.tom2 {{ color: #d89000; }}
+.tom3 {{ color: #00a000; }}
+.tom4 {{ color: #1565c0; }}
+.tom5 {{ color: #888; }}
+.nightMode .tom1 {{ color: #ff6b6b; }}
+.nightMode .tom2 {{ color: #ffc048; }}
+.nightMode .tom3 {{ color: #5fd35f; }}
+.nightMode .tom4 {{ color: #64b5f6; }}
+.nightMode .tom5 {{ color: #aaa; }}
+"""
+
 
 def ensure_model(client):
     """
-    Cria o tipo de nota se não existir; se existir, acrescenta os campos que
-    faltarem (nunca remove nada).
+    Cria o tipo de nota se não existir; se existir, acrescenta os campos e o
+    estilo (cores dos tons) que faltarem (nunca remove nada).
     """
     if MODEL_NAME not in client.model_names():
-        client.create_model(MODEL_NAME, FIELDS, CSS, TEMPLATES)
+        client.create_model(MODEL_NAME, FIELDS, CSS + "\n" + TONE_CSS, TEMPLATES)
         return
     existing = client.model_field_names(MODEL_NAME)
     for index, field in enumerate(FIELDS):
         if field not in existing:
             client.model_field_add(MODEL_NAME, field, index)
+    css = client.model_styling(MODEL_NAME)
+    if TONE_CSS_MARKER not in css:
+        client.update_model_styling(MODEL_NAME, css.rstrip() + "\n\n" + TONE_CSS)

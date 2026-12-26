@@ -82,6 +82,14 @@ class AnkiConnectClient:
             "modelFieldAdd", modelName=model, fieldName=field, index=index
         )
 
+    def model_styling(self, model):
+        "CSS do tipo de nota."
+        return (self.invoke("modelStyling", modelName=model) or {}).get("css", "")
+
+    def update_model_styling(self, model, css):
+        "Troca o CSS do tipo de nota."
+        return self.invoke("updateModelStyling", model={"name": model, "css": css})
+
     def find_notes(self, query):
         "IDs das notas que casam com a busca."
         return self.invoke("findNotes", query=query)

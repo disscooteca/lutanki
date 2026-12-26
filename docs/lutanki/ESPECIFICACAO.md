@@ -1,6 +1,6 @@
 # Lutanki: especificação técnica (v0.1)
 
-Complementa o [PLANO.md](PLANO.md). Decisões: fork do **Lute v3**, casca desktop em **PySide6 (QtWebEngine)**, línguas europeias + chinês + coreano, uso local no Linux.
+Complementa o [PLANO.md](PLANO.md). Decisões: fork do **Lute v3**, casca desktop em **PySide6 (QtWebEngine)**, línguas europeias + chinês, uso local no Linux.
 
 Baseado no código do Lute v3 em `LuteOrg/lute-v3` (estudado no `develop` 933d084; o fork parte do `master`, versão 3.10.3).
 
@@ -23,8 +23,7 @@ O repositório do projeto **é o fork** do lute-v3 (remoto `upstream` = LuteOrg/
 lutanki/                      ← raiz do repo (fork do lute-v3)
 ├─ lute/                      núcleo do Lute (patches mínimos, ver §12)
 ├─ plugins/
-│  ├─ lute-mandarin/          já existe (jieba + pypinyin)
-│  └─ lute-korean/            NOVO: parser coreano (kiwipiepy)
+│  └─ lute-mandarin/          já existia (jieba + pypinyin); fase 5: lista "sempre juntar"
 ├─ lutanki/                   NOVO: todo o código do Lutanki
 │  ├─ __init__.py             init_app(app): migrações, listeners, blueprint, função de template
 │  ├─ settings.py             configurações globais e por língua
@@ -70,10 +69,9 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 | Base | Python 3.12, Lute v3 (Flask 2.3, SQLAlchemy 2, waitress) | já é o que o Lute usa |
 | Casca desktop | **PySide6** (QtWebEngine) | wheel já traz o Chromium |
 | HTTP | `urllib` (biblioteca padrão) | AnkiConnect e downloads de áudio/imagem |
-| PDF (texto e renderização) | **pypdfium2** | licença permissiva (evita PyMuPDF, que é AGPL); extrai o texto melhor que o pypdf (ex. espaços do coreano) |
+| PDF (texto e renderização) | **pypdfium2** | licença permissiva (evita PyMuPDF, que é AGPL); extrai o texto melhor que o pypdf (espaços entre palavras em PDFs gerados por alguns programas) |
 | OCR | `tesseract-ocr` do sistema, chamado por `subprocess` | sem pytesseract nem Pillow: a página vai como PGM; pacotes `tesseract-ocr-<lang>` |
-| Chinês | plugin `lute-mandarin` (jieba + pypinyin) + **opencc** | opencc para simplificado ↔ tradicional |
-| Coreano | **kiwipiepy** | lematização (먹었어요 → 먹다) |
+| Chinês | plugin `lute-mandarin` (jieba + pypinyin) + **opencc** | opencc (pacote oficial, com wheel) para simplificado ↔ tradicional |
 | TTS | **edge-tts** (vozes neurais, online) | API não oficial: fica atrás de uma interface para trocar por Piper (offline) depois |
 
 Dependências do sistema (apt): `tesseract-ocr`, os pacotes `tesseract-ocr-<lang>` acima. Nada mais.
@@ -190,9 +188,9 @@ Mudanças em relação ao rascunho: as configurações globais ficam numa tabela
 |---|---|
 | `Key` | `lt<WoID>` (1º campo: evita falso "duplicado" de palavras iguais em línguas diferentes, e é buscável) |
 | `Termo` | texto do termo (sem os espaços invisíveis do Lute) |
-| `Leitura` | `WoRomanization` (pinyin no chinês) |
+| `Leitura` | `WoRomanization` (pinyin no chinês, com cada sílaba colorida pelo tom, fase 5) |
 | `Traducao` | `WoTranslation` (quebras de linha → `<br>`) |
-| `Pai` | termo-pai + tradução dele (ex.: 먹다: comer) |
+| `Pai` | termo-pai + tradução dele (ex.: comer: comer, de comí) |
 | `Frase` | frase de contexto com o termo em `<b class="alvo">…</b>` |
 | `Imagem` | `<img src="lutanki_<sha1>.jpg">` |
 | `Audio` | `[sound:lutanki_<sha1>.mp3]` |
@@ -271,7 +269,7 @@ Análise (`pdf.py`, tudo com o pdfium, sob uma trava global porque ele não acei
 Tarefa (`jobs.py`):
 - Pasta `<DATAPATH>/lutanki_ocr/<id de 12 hex>/` com `source.pdf`, `meta.json` e `pages/NNNN.txt`. As páginas com texto são gravadas na criação; as escaneadas, à medida que o OCR termina.
 - Uma thread processa uma tarefa por vez. O pdfium renderiza uma página por vez (300 dpi, tons de cinza, até 7000 px no lado maior, gravada como PGM), e até `min(4, núcleos/2)` processos `tesseract` rodam em paralelo, cada um com `OMP_THREAD_LIMIT=1`.
-- Comando: `tesseract img stdout -l <LsOcrLang> --dpi N --psm 4`. O psm 4 ("uma coluna") é o padrão porque o automático (psm 3) devolveu quase nada em coreano nos testes. "Automático" fica como opção para páginas com colunas. Em chinês/japonês, `-c preserve_interword_spaces=1`.
+- Comando: `tesseract img stdout -l <LsOcrLang> --dpi N --psm 4`. O psm 4 ("uma coluna") é o padrão: serve para livros, e o automático (psm 3) devolveu quase nada numa das páginas de teste. "Automático" fica como opção para páginas com colunas. Em chinês/japonês, `-c preserve_interword_spaces=1`.
 - Estados: `queued`, `running`, `done`, `error`, `cancelled`, `interrupted`. Uma tarefa achada no disco sem todas as páginas é `interrupted`. **Continuar** relê o idioma da língua e processa só as páginas sem arquivo.
 - Antes de começar, `tesseract.check` confere o programa e os idiomas (`--list-langs`). A mensagem traz o comando `apt` exato (`chi_sim` → `tesseract-ocr-chi-sim`).
 - Tarefas com mais de 14 dias são apagadas quando o gerenciador inicia. O caminho do tesseract pode ser trocado com `LUTANKI_TESSERACT`.
@@ -282,19 +280,39 @@ Limpeza (`cleanup.py`, vale também para PDFs com texto; a escrita CJK é detect
 - remove números de página soltos no topo/pé e linhas repetidas no topo/pé (2 primeiras e 2 últimas linhas) em ≥ 50% das páginas (mínimo 3). Os números são ignorados na comparação; só contam páginas com 3+ linhas;
 - junta `pala-\nvra` → `palavra` quando a linha seguinte começa em minúscula (exceto em CJK);
 - parágrafos: linha em branco, travessão de diálogo, ou linha que termina em pontuação final e é mais curta que 85% da linha típica (percentil 75); um título curto seguido de maiúscula também quebra. Um parágrafo sem pontuação final continua na página seguinte;
-- CJK: junta as linhas sem espaço e tira os espaços entre caracteres Han/kana. O hangul fica de fora, porque o coreano usa espaços;
+- CJK: junta as linhas sem espaço e tira os espaços entre caracteres Han/kana. Outras escritas ficam de fora, porque usam espaços;
 - saída: parágrafos separados por uma linha em branco.
 
 ---
 
 ## 11. Línguas
 - **Europeias:** o parser padrão do Lute (`space_delimited_parser.py`) e as definições prontas em `lute/db/language_defs`.
-- **Chinês:** o plugin `lute-mandarin` (instalado em modo editável). Para **juntar palavras** que o jieba separou errado, o Lute já permite selecionar vários tokens e criar um termo de várias palavras. Novidades:
-  - opção simplificado ↔ tradicional (opencc) na exibição;
-  - **dicionário de usuário do jieba** editável (palavras que nunca devem ser separadas), relido ao reabrir o livro.
-- **Coreano:** novo plugin `plugins/lute-korean` (entry point `lute.plugin.parse`, igual ao mandarim):
-  - o token de leitura continua sendo o *eojeol* (palavra entre espaços), para o texto ficar natural;
-  - `kiwipiepy` calcula a forma de dicionário, e o formulário sugere o **termo-pai** (학교에서 → 학교; 먹었어요 → 먹다) por `GET /lutanki/ko/lemma?text=`.
+- **Chinês (fase 5):** o plugin `plugins/lute-mandarin` (jieba para separar as palavras, pypinyin para o pinyin), instalado em modo editável. Com ele, a definição pronta **Mandarin Chinese** do Lute passa a funcionar. **Classical Chinese** usa o parser de caractere a caractere do próprio Lute.
+
+### 11.1 Simplificado ↔ tradicional
+- Nova coluna **Escrita** por língua chinesa em `/lutanki/settings` (`LsScript`): manter como está (padrão), simplificado (`t2s`), tradicional (`s2t`), tradicional de Taiwan (`s2tw`) ou de Hong Kong (`s2hk`). Só converte os caracteres, sem trocar vocabulário.
+- A conversão vale **na importação do livro**: `Service.import_book` do Lute chama `lutanki.chinese.convert_book_text` antes de gravar (o "New book", a importação por URL e a revisão do OCR passam por ali). Converter na exibição quebraria a ligação com os termos, que são guardados como texto.
+- Escolha a escrita antes de importar: termos já salvos não são convertidos.
+- Com a escrita tradicional, o OCR padrão da língua vira `chi_tra`.
+
+### 11.2 Segmentação corrigível
+O jieba às vezes corta errado. Duas listas, guardadas na pasta de dados do plugin (`<DATAPATH>/plugins/lute_mandarin/`):
+- **Sempre juntar** (`user_words.txt`, uma palavra por linha): o plugin passa cada palavra para o `jieba.add_word` e relê o arquivo quando ele muda. Uma palavra tirada da lista volta à frequência original.
+- **Separar** (`parser_exceptions.txt`, recurso que o plugin já tinha): `清华,大学` corta 清华大学 em duas.
+
+Como corrigir:
+- no **formulário do termo** de uma língua com o parser do mandarim:
+  - **Juntar sempre «…»** aparece num termo de várias palavras (criado selecionando vários tokens);
+  - **Separar…** aparece num termo de uma palavra só com 2+ caracteres e pede a divisão, ex. `学,习`.
+  As rotas são `POST /lutanki/zh/join` e `POST /lutanki/zh/split`. Juntar tira a regra de separação da mesma palavra, e vice-versa.
+- em `/lutanki/zh` (menu **Lutanki → Chinês: segmentação**): as duas listas para editar à mão.
+
+O texto é separado de novo a cada exibição da página, então a correção vale **ao reabrir a página**.
+
+### 11.3 Pinyin
+- O Lute já preenche a romanização do termo com o pypinyin (com acentos de tom, ex. `xué xí`). O plugin passou a ignorar os espaços invisíveis dos termos de várias palavras.
+- **Cartão do Anki:** em línguas chinesas, o campo `Leitura` sai com cada sílaba em `<span class="tom1">…</span>` (o tom vem do acento; 5 = neutro), e o `Termo` sai com cada caractere colorido pelo tom do pypinyin. As cores são as do Pleco (1 vermelho, 2 laranja, 3 verde, 4 azul, 5 cinza).
+- O CSS das cores entra no tipo de nota `Lutanki` como um bloco marcado (`/* lutanki: tons */`), **acrescentado** ao estilo existente (`modelStyling` / `updateModelStyling`), sem apagar personalizações.
 
 ---
 
@@ -304,18 +322,21 @@ Limpeza (`cleanup.py`, vale também para PDFs com texto; a escrita CJK é detect
 | `lute/app_factory.py` | chamar `lutanki.init_app(app)` no fim de `_create_app` (**feito na fase 2**) |
 | `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` (**feito na fase 3**) |
 | `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr.pdf.extract_text` (**feito na fase 4**) |
+| `lute/book/service.py` | `import_book` chama `lutanki.chinese.convert_book_text` antes de gravar (**feito na fase 5**) |
 | `lute/book/routes.py` | `new()`: PDF com páginas escaneadas → `lutanki.web.ocr.start_from_import` e redireciona para o OCR (**feito na fase 4**) |
 | `lute/templates/term/_form.html` | incluir `{% include "lutanki/term_extras.html" %}`: linha de áudio e colar imagem (**feito na fase 3**; vale para o formulário da leitura e o da lista de termos) |
-| `pyproject.toml` | extra `desktop` (PySide6, edge-tts), comando `lutanki` e a dependência `pypdfium2` (**feito nas fases 1, 3 e 4**) |
+| `pyproject.toml` | extra `desktop` (PySide6, edge-tts), comando `lutanki`, a dependência `pypdfium2` e o extra `chinese` (jieba, pypinyin, opencc) (**feito nas fases 1, 3, 4 e 5**) |
 
 Os dicionários na barra lateral não precisaram de nenhuma alteração no Lute (§5.3).
+
+**Plugin `plugins/lute-mandarin` (fase 5):** lê `user_words.txt` ("sempre juntar") da sua pasta de dados e aplica com `jieba.add_word`, relendo quando o arquivo muda; `get_reading` ignora os espaços invisíveis (ZWS). Os testes do plugin continuam passando.
 
 A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, intocada. A documentação recomenda deixá-la desativada para não duplicar notas.
 
 ---
 
 ## 13. Telas novas (blueprint `/lutanki`)
-Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. Fase 4: coluna "OCR" por língua, `/lutanki/ocr` (menu **Lutanki → Importar PDF escaneado**) e `/lutanki/ocr/<id>` (progresso e revisão, também pelo botão "OCR: …" da barra de status). A sincronização reversa entra numa fase seguinte.
+Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. Fase 5: coluna "Escrita" nas línguas chinesas e `/lutanki/zh` (menu **Lutanki → Chinês: segmentação**). Fase 4: coluna "OCR" por língua, `/lutanki/ocr` (menu **Lutanki → Importar PDF escaneado**) e `/lutanki/ocr/<id>` (progresso e revisão, também pelo botão "OCR: …" da barra de status). A sincronização reversa entra numa fase seguinte.
 
 - **Configurações → Lutanki:** URL do AnkiConnect + "Testar conexão", tipo de nota, sincronização automática com o AnkiWeb, sincronização reversa (limites), e uma tabela por língua (baralho, ativo, faixa de níveis, cartão inverso, voz do TTS, idioma do OCR).
 - **Status do Anki:** pendentes, falhas (com a mensagem de erro e um botão de tentar de novo), último envio, botão "Reenviar tudo desta língua".
@@ -324,7 +345,7 @@ Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da 
 ---
 
 ## 14. Empacotamento (Linux)
-- **Desenvolvimento:** `python -m venv .venv && pip install -e . -e plugins/lute-mandarin -e plugins/lute-korean` → o comando `lutanki` fica disponível.
+- **Desenvolvimento:** `python -m venv .venv && pip install -e ".[dev,desktop,chinese]" -e plugins/lute-mandarin` → o comando `lutanki` fica disponível.
 - `pyproject.toml` do fork ganha: dependências do §3 e `[project.scripts] lutanki = "lutanki.desktop.main:main"` (o `lute` original continua funcionando no navegador).
 - **Distribuição (depois):** PyInstaller *onedir*, com o arquivo `.desktop` e o ícone em `packaging/`. O tesseract continua vindo do sistema.
 - **Atenção:** o Lute empacota com o `flit`, que inclui um único módulo (`lute`). Em modo editável o pacote `lutanki/` funciona porque a raiz do repositório entra no `sys.path`; para gerar um wheel/instalador será preciso trocar o build (ex.: hatchling com os dois pacotes) ou empacotar só pelo PyInstaller.
@@ -336,13 +357,13 @@ Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da 
 - **`tests/lutanki/`:**
   - AnkiConnect falso (servidor HTTP mínimo em thread, que grava as ações recebidas): preparação do tipo de nota, add, update sem duplicar, mudança de baralho, tag `removido`, fila com o Anki "desligado", e `sync` limitado a 1× a cada 10 min;
   - `fields.py`: termo com pai, sem frase (cai no `SentenceLookup`), chinês com pinyin;
-  - OCR (`test_ocr.py`, PDFs gerados por `pdfmaker.py`): limpeza (cabeçalho, rodapé, hifenização, parágrafos, CJK, coreano), detecção de páginas escaneadas, tarefas com Tesseract falso (só páginas escaneadas, faixa, erro e Continuar, descarte, limpeza de antigas), rotas, desvio do "New book" do Lute e, se instalado, o Tesseract real;
-  - parser coreano: lematização de exemplos.
+  - OCR (`test_ocr.py`, PDFs gerados por `pdfmaker.py`): limpeza (cabeçalho, rodapé, hifenização, parágrafos, CJK), detecção de páginas escaneadas, tarefas com Tesseract falso (só páginas escaneadas, faixa, erro e Continuar, descarte, limpeza de antigas), rotas, desvio do "New book" do Lute e, se instalado, o Tesseract real;
+  - chinês (`test_chinese.py`): conversão de escrita na importação, lista "sempre juntar" e regras de separação no parser, botões do formulário, cores dos tons no cartão.
 - **Manual, ponta a ponta** (com o Anki real): o checklist de verificação do PLANO.md.
 
 ---
 
-## 16. Ordem de implementação (detalhe das fases 1 a 4)
+## 16. Ordem de implementação (detalhe das fases 1 a 5)
 **Fase 1: base**
 1. Fork no GitHub, clone em `~/Desktop/samuel/lutanki`, remoto `upstream`, venv, `lute` rodando e testes do Lute passando.
 2. `lutanki/desktop`: janela, servidor em thread, perfil persistente, SidePanel com abas.
@@ -369,9 +390,16 @@ A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo pr
 1. `lutanki/ocr/` (pdf, cleanup, tesseract, jobs) e o idioma do OCR por língua (`LsOcrLang`, padrões em `languages.py`).
 2. `_get_pdf_content` → `lutanki.ocr`; `new()` do Lute → OCR quando há páginas escaneadas.
 3. Rotas e telas `lutanki/web/ocr.py` (formulário, progresso, revisão, importações em aberto); menu e "OCR: x/y" na barra de status.
-✔ Pronto quando: os critérios da fase 4 no PLANO.md passam (PDF escaneado em alemão e em chinês → texto legível e clicável). **(Testada com o Tesseract real em PDFs gerados, em espanhol, alemão, chinês e coreano, e de ponta a ponta na janela sem tela; falta um livro escaneado de verdade.)**
+✔ Pronto quando: os critérios da fase 4 no PLANO.md passam (PDF escaneado em alemão e em chinês → texto legível e clicável). **(Testada com o Tesseract real em PDFs gerados, em espanhol, alemão e chinês, e de ponta a ponta na janela sem tela; falta um livro escaneado de verdade.)**
 
-Fases 5–6 seguem o PLANO.md, com o detalhamento da seção 11.
+**Fase 5: chinês** (implementada)
+1. Plugin `lute-mandarin` instalado em modo editável; extra `chinese` no pyproject.
+2. Migração `LsScript`; `lutanki/chinese.py` (escrita, segmentação, tons); conversão no `import_book`.
+3. Lista "sempre juntar" no plugin; rotas e tela `lutanki/web/chinese.py`; botões no formulário do termo.
+4. Cores dos tons no cartão: `Termo`/`Leitura` coloridos, CSS acrescentado ao tipo de nota.
+✔ Pronto quando: os critérios da fase 5 no PLANO.md passam. **(Testada com o jieba e o opencc reais, contra o Anki falso, e de ponta a ponta na janela sem tela.)**
+
+A fase 6 segue o PLANO.md.
 
 ---
 

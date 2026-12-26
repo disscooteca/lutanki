@@ -15,6 +15,7 @@ from flask import current_app, flash
 from openepub import Epub, EpubError
 from subtitle_parser import SrtParser, WebVttParser
 from lute.book.model import Repository
+from lutanki import chinese as lutanki_chinese
 from lutanki.ocr import pdf as lutanki_pdf
 
 
@@ -277,6 +278,10 @@ class Service:
                 ):  # Read the stream in chunks (e.g., 8 KB)
                     fcopy.write(chunk)
             book.audio_filename = newname
+
+        # Lutanki: chinês convertido para a escrita da língua (simplificado ou
+        # tradicional), se configurada.
+        lutanki_chinese.convert_book_text(session, book)
 
         repo = Repository(session)
         dbbook = repo.add(book)

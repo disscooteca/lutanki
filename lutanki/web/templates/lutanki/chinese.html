@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: chinês{% endblock %}
+{% block header %}Chinês: segmentação{% endblock %}
+
+{% block body %}
+<style>
+  .lutanki-zh { max-width: 900px; }
+  .lutanki-zh .colunas { display: flex; gap: 2em; flex-wrap: wrap; }
+  .lutanki-zh .colunas > div { flex: 1; min-width: 260px; }
+  .lutanki-zh textarea { width: 100%; height: 40vh; font-size: 1.1em; line-height: 1.5; }
+  .lutanki-zh .ajuda { color: #666; font-size: 0.9em; }
+  .lutanki-zh table td, .lutanki-zh table th { padding: 3px 14px 3px 0; text-align: left; }
+  .lutanki-aviso { background: #fff4e0; border: 1px solid #e0b060; padding: 8px 12px; margin: 0.8em 0; }
+  .lutanki-aviso code { user-select: all; }
+</style>
+
+<div class="lutanki-zh">
+  {% if not plugin_ok %}
+  <div class="lutanki-aviso">O plugin do mandarim não está instalado. Na pasta do Lutanki:
+    <code>.venv/bin/pip install -e plugins/lute-mandarin "opencc>=1.1"</code> e reabra o app.
+    Depois, em Languages, crie a língua pela definição pronta <b>Mandarin Chinese</b>.</div>
+  {% endif %}
+
+  <p>O texto chinês não tem espaços: o Lute usa o <a href="https://github.com/fxsjy/jieba">jieba</a>
+    para separar as palavras, e às vezes ele erra. Corrija aqui ou, mais rápido, no formulário da
+    palavra: <b>Juntar sempre</b> (num termo criado selecionando vários pedaços) e <b>Separar…</b>.
+    As correções valem ao reabrir a página do livro.</p>
+
+  <form method="POST">
+    <div class="colunas">
+      <div>
+        <h3>Sempre juntar</h3>
+        <div class="ajuda">Uma palavra por linha, ex. <code>学习中文</code>.</div>
+        <textarea name="words" {% if not plugin_ok %}disabled{% endif %}>{{ words }}</textarea>
+      </div>
+      <div>
+        <h3>Separar</h3>
+        <div class="ajuda">As partes com vírgula, uma regra por linha, ex. <code>清华,大学</code>.</div>
+        <textarea name="rules" {% if not plugin_ok %}disabled{% endif %}>{{ rules }}</textarea>
+      </div>
+    </div>
+    <p><button type="submit" {% if not plugin_ok %}disabled{% endif %}>Salvar</button></p>
+  </form>
+
+  <h3>Escrita</h3>
+  {% if languages %}
+  <table>
+    <tr><th>Língua</th><th>Parser</th><th>Escrita na importação</th></tr>
+    {% for lang, ls, label in languages %}
+    <tr><td>{{ lang.name }}</td><td>{{ lang.parser_type }}</td><td>{{ label }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="ajuda">Nenhuma língua chinesa cadastrada.</p>
+  {% endif %}
+  <p class="ajuda">Para converter os livros para simplificado ou tradicional ao importar, mude a coluna
+    "Escrita" em <a href="/lutanki/settings">Configurações</a>.
+    {% if not opencc_ok %}<b>Falta o pacote opencc</b> (<code>.venv/bin/pip install "opencc>=1.1"</code>).{% endif %}</p>
+</div>
+{% endblock %}
