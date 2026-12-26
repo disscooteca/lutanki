@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: backup{% endblock %}
+{% block header %}Backup{% endblock %}
+
+{% block body %}
+<style>
+  .lx-backup { max-width: 900px; }
+  .lx-backup .linha { margin: 0.7em 0; }
+  .lx-backup input[type=text] { width: 30em; }
+  .lx-backup .ajuda { color: #666; font-size: 0.9em; }
+  .lx-backup table { border-collapse: collapse; margin-top: 0.5em; }
+  .lx-backup th, .lx-backup td { padding: 4px 12px; text-align: left; border-bottom: 1px solid #ddd; }
+  .lx-backup code { user-select: all; }
+  .lutanki-aviso { background: #fff4e0; border: 1px solid #e0b060; padding: 8px 12px; margin: 0.8em 0; }
+</style>
+
+<div class="lx-backup">
+  <p>Um arquivo .zip com o banco (livros, palavras, níveis) e as mídias: imagens, áudios das palavras e as
+    listas do chinês. Pode ser feito com o app aberto.</p>
+  {% if worker_error %}<div class="lutanki-aviso">O último backup automático falhou: {{ worker_error }}</div>{% endif %}
+
+  <form method="POST" action="/lutanki/backup/now">
+    <p><button type="submit">Fazer backup agora</button>
+      <span class="ajuda">Último: {% if last %}<span class="lx-data" data-t="{{ last }}"></span>{% else %}nunca{% endif %}</span></p>
+  </form>
+
+  <form method="POST">
+    <div class="linha">
+      <label><input type="checkbox" name="backup_enabled" {% if enabled %}checked{% endif %}>
+        Backup automático uma vez por dia</label>
+      {% if not has_worker %}<span class="ajuda">(só no app desktop)</span>{% endif %}
+    </div>
+    <div class="linha">
+      <label>Pasta: <input type="text" name="backup_dir" value="{{ custom_dir }}" placeholder="{{ default_dir }}"></label>
+      <div class="ajuda">Melhor numa pasta fora deste disco ou sincronizada com a nuvem (Dropbox, Google Drive, Nextcloud…).
+        Vazio = {{ default_dir }}.</div>
+    </div>
+    <div class="linha">
+      <label>Guardar os últimos <input type="number" name="backup_keep" min="1" max="365" style="width: 4em" value="{{ keep }}">
+        backups automáticos</label>
+      <span class="ajuda">(os manuais nunca são apagados)</span>
+    </div>
+    <div class="linha">
+      <label><input type="checkbox" name="backup_book_audio" {% if book_audio %}checked{% endif %}>
+        Incluir o áudio dos livros (pode deixar o backup bem maior)</label>
+    </div>
+    <p><button type="submit">Salvar</button></p>
+  </form>
+
+  <h3>Backups em {{ folder }}</h3>
+  {% if backups %}
+  <table>
+    <tr><th>Arquivo</th><th>Data</th><th>Tamanho</th><th></th></tr>
+    {% for b in backups %}
+    <tr><td>{{ b.name }}</td><td>{{ b.created.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ b.size }}</td>
+      <td><a href="/lutanki/backup/download/{{ b.name }}">baixar</a></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="ajuda">Nenhum backup ainda.</p>
+  {% endif %}
+
+  <h3>Restaurar</h3>
+  <p>Feche o Lutanki e rode no terminal, na pasta do Lutanki:</p>
+  <p><code>.venv/bin/lutanki --restore {{ folder }}/{{ backups[0].name if backups else 'lutanki_backup_….zip' }}</code></p>
+  <p class="ajuda">O banco e as pastas atuais não são apagados: vão para uma pasta
+    <code>antes_da_restauracao_&lt;data&gt;</code> dentro da pasta de dados, caso precise voltar atrás.</p>
+</div>
+<script>
+  document.querySelectorAll(".lx-data").forEach(el => {
+    el.textContent = new Date(parseFloat(el.dataset.t) * 1000).toLocaleString("pt-BR");
+  });
+</script>
+{% endblock %}

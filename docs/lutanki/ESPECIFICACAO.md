@@ -29,8 +29,8 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  ├─ settings.py             configurações globais e por língua
 │  ├─ languages.py            por língua: código ISO (Forvo), voz padrão do TTS e idioma do OCR
 │  ├─ desktop/
-│  │  ├─ main.py              ponto de entrada `lutanki` (QApplication)
-│  │  ├─ server.py            sobe o Flask/waitress numa thread (+ worker do Anki)
+│  │  ├─ main.py              ponto de entrada `lutanki` (QApplication); `--restore BACKUP.zip`
+│  │  ├─ server.py            sobe o Flask/waitress numa thread (+ workers do Anki e do backup)
 │  │  ├─ window.py            QMainWindow + QSplitter, menu, barra de status
 │  │  ├─ routing.py           para onde vai cada navegação (sem Qt, testável)
 │  │  ├─ pages.py             LutePage, SidePage, MediaInterceptor (captura de áudio)
@@ -43,7 +43,7 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  │  ├─ fields.py            monta os campos de um termo
 │  │  ├─ queue.py             listeners do SQLAlchemy → fila
 │  │  ├─ worker.py            thread que esvazia a fila
-│  │  └─ reverse_sync.py      Anki → nível no Lute
+│  │  └─ reverse_sync.py      Anki → nível no Lute (fase 6)
 │  ├─ audio/
 │  │  ├─ store.py             valida, baixa e grava os arquivos de áudio
 │  │  ├─ service.py           liga o áudio ao termo (ou à palavra ainda não salva)
@@ -54,7 +54,10 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  │  ├─ cleanup.py           cabeçalhos, rodapés, hifenização, parágrafos, CJK
 │  │  ├─ tesseract.py         chamada ao programa tesseract (subprocess)
 │  │  └─ jobs.py              tarefas de OCR em segundo plano, gravadas em disco
-│  ├─ web/                    blueprint Flask `/lutanki/*` (routes.py, audio.py, ocr.py), templates
+│  ├─ chinese.py              escrita, segmentação e tons (fase 5)
+│  ├─ stats.py                contagens e séries por dia para as estatísticas (fase 6)
+│  ├─ backup.py               zip diário, limpeza dos antigos, restauração, thread (fase 6)
+│  ├─ web/                    blueprint Flask `/lutanki/*` (routes, audio, ocr, chinese, stats, backup), templates
 │  └─ db/migrations/          SQL próprio (lutanki_*.sql)
 ├─ packaging/                 .desktop, ícone, script AppImage/PyInstaller
 └─ tests/lutanki/             testes do Lutanki (+ AnkiConnect falso)
@@ -170,6 +173,14 @@ Fase 3, em [`lutanki_20261225_002_audio.sql`](../../lutanki/db/migrations/lutank
 
 Na prática, o Lute já guarda as palavras desconhecidas da página como termos de status 0, então o formulário quase sempre tem ID e o áudio vai direto para o termo. A espera serve para textos que ainda não existem (ex.: expressões de várias palavras).
 
+Fase 6, em [`lutanki_20261225_004_extras.sql`](../../lutanki/db/migrations/lutanki_20261225_004_extras.sql):
+
+| Tabela | Para quê |
+|---|---|
+| `lutanki_status_log` | histórico das mudanças de nível feitas pelo Lutanki (FK para `words`, apaga junto): nível antigo, novo, origem (`anki`) e quando. Alimenta a lista "níveis subidos" e as estatísticas |
+
+A migração `lutanki_20261225_005_lute_backup_off.sql` não cria tabela: desliga uma vez o backup do próprio Lute (`backup_enabled`, `backup_auto`, `backup_warn` na `settings`), substituído pelo do Lutanki (§13.1).
+
 Mudanças em relação ao rascunho: as configurações globais ficam numa tabela própria (e não na `settings` do Lute, que vai inteira para o JavaScript das páginas); a frase pendente e o áudio pendente ganharam tabelas próprias. A voz do TTS usa a coluna `LsTtsVoice`, que já existia.
 
 ---
@@ -230,11 +241,13 @@ A cada 2 s (ou quando acordado por um evento):
 4. Erro → `SqAttempts += 1`, `SqError`, nova tentativa com espera crescente (até 10 min). Depois de 5 falhas o item aparece em destaque na página de status.
 5. Depois de um lote com envios e `auto_ankiweb_sync` ativo → ação `sync` do AnkiConnect, **no máximo 1× a cada 10 min**, para o celular receber sem precisar sincronizar à mão.
 
-### 7.6 Sincronização reversa (Anki → Lute)
-Na inicialização e a cada 30 min, se ativa:
-- `findCards "note:Lutanki card:Reconhecer"` → `cardsInfo` → intervalo por nota → `Key` → WoID.
-- Mapeamento padrão: intervalo ≥ 21 d → 5; ≥ 7 d → 4; ≥ 3 d → 3.
-- **Só sobe o nível**, nunca desce, e nunca mexe em 98/99. A mudança vai direto em SQL e não entra na fila, para não criar um ciclo.
+### 7.6 Sincronização reversa (Anki → Lute) (implementada na fase 6)
+No worker do Anki (`_maybe_reverse_sync`), na 1ª conexão, depois a cada 30 min (`REVERSE_INTERVAL`), ou na hora pelo botão "Atualizar níveis agora" (`POST /lutanki/anki/reverse_now`):
+1. Se `auto_ankiweb_sync` está ativo, pede antes o `sync` do AnkiConnect (o mesmo limite de 1× a cada 10 min), para trazer as revisões feitas no celular.
+2. `findCards '"note:Lutanki" card:1'` (o cartão Reconhecer) → `cardsInfo` em lotes de 500 → `Key` `lt<WoID>` → intervalo em dias (negativo = em aprendizado, conta como 0).
+3. Limites em `lutanki_settings` (`reverse_level3_days` 3, `reverse_level4_days` 7, `reverse_level5_days` 21, `reverse_known_days` 0 = desligado), editáveis em *Configurações → Níveis pelo Anki*; `reverse_sync` liga/desliga.
+4. **Só sobe o nível** (99 conta como acima de 5), nunca desce, e nunca mexe em 0, 98 e 99. O `UPDATE` vai direto em SQL com `AND WoStatus = :antigo` (não sobrescreve uma mudança feita no Lute no meio do caminho), grava uma linha em `lutanki_status_log` e põe o termo na fila, para a etiqueta `nivel::N` da nota acompanhar. Não há ciclo: o envio não lê o intervalo, e uma nova leitura não acha nada a subir.
+5. Anki fechado no meio → status "Anki fechado" e a leitura fica pedida para a próxima conexão; outro erro → `rollback` e a mensagem aparece na página de status.
 
 ---
 
@@ -325,6 +338,7 @@ O texto é separado de novo a cada exibição da página, então a correção va
 | `lute/book/service.py` | `import_book` chama `lutanki.chinese.convert_book_text` antes de gravar (**feito na fase 5**) |
 | `lute/book/routes.py` | `new()`: PDF com páginas escaneadas → `lutanki.web.ocr.start_from_import` e redireciona para o OCR (**feito na fase 4**) |
 | `lute/templates/term/_form.html` | incluir `{% include "lutanki/term_extras.html" %}`: linha de áudio e colar imagem (**feito na fase 3**; vale para o formulário da leitura e o da lista de termos) |
+| `tests/unit/models/test_Setting.py` | `test_get_backup_settings` espera o backup do Lute desligado (migração 005) (**feito na fase 6**) |
 | `pyproject.toml` | extra `desktop` (PySide6, edge-tts), comando `lutanki`, a dependência `pypdfium2` e o extra `chinese` (jieba, pypinyin, opencc) (**feito nas fases 1, 3, 4 e 5**) |
 
 Os dicionários na barra lateral não precisaram de nenhuma alteração no Lute (§5.3).
@@ -336,11 +350,19 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 ---
 
 ## 13. Telas novas (blueprint `/lutanki`)
-Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. Fase 5: coluna "Escrita" nas línguas chinesas e `/lutanki/zh` (menu **Lutanki → Chinês: segmentação**). Fase 4: coluna "OCR" por língua, `/lutanki/ocr` (menu **Lutanki → Importar PDF escaneado**) e `/lutanki/ocr/<id>` (progresso e revisão, também pelo botão "OCR: …" da barra de status). A sincronização reversa entra numa fase seguinte.
+Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. Fase 5: coluna "Escrita" nas línguas chinesas e `/lutanki/zh` (menu **Lutanki → Chinês: segmentação**). Fase 4: coluna "OCR" por língua, `/lutanki/ocr` (menu **Lutanki → Importar PDF escaneado**) e `/lutanki/ocr/<id>` (progresso e revisão, também pelo botão "OCR: …" da barra de status). Fase 6: seção "Níveis pelo Anki" em `/lutanki/settings` e em `/lutanki/anki`, `/lutanki/stats` (menu **Lutanki → Estatísticas**) e `/lutanki/backup` (menu **Lutanki → Backup...**).
 
 - **Configurações → Lutanki:** URL do AnkiConnect + "Testar conexão", tipo de nota, sincronização automática com o AnkiWeb, sincronização reversa (limites), e uma tabela por língua (baralho, ativo, faixa de níveis, cartão inverso, voz do TTS, idioma do OCR).
 - **Status do Anki:** pendentes, falhas (com a mensagem de erro e um botão de tentar de novo), último envio, botão "Reenviar tudo desta língua".
 - **Importar PDF escaneado / progresso e revisão do OCR** (§10).
+- **Estatísticas:** tabela por língua (níveis 1–5, conhecida, total, aprendidas = 5 + conhecida, notas no Anki, ignoradas) e, por língua, dois gráficos de barras dos últimos 30 dias: palavras novas por dia (`date(WoCreated)` das palavras fora de 0 e 98; o Lute zera o `WoCreated` quando a palavra sai do nível 0) e níveis subidos pelo Anki por dia (`lutanki_status_log`). Barras em CSS, sem biblioteca; dica ao passar o mouse ou com o teclado (Tab) e "Ver como tabela".
+
+### 13.1 Backup (fase 6)
+- **O que vai no zip** `lutanki_backup_AAAA-MM-DD_HHMMSS.zip` (ou `manual_…`): o banco copiado com a API de backup do SQLite (consistente com o app aberto), `userimages/`, `lutanki_audio/`, `plugins/` (listas do chinês), `useraudio/` só se `backup_book_audio`, e um `manifest.json` (versão, data, conteúdo). Mídias já comprimidas vão sem recompressão. Grava num arquivo temporário e renomeia no fim.
+- **Quando:** a thread `BackupWorker` (iniciada pelo `start_server`) confere 60 s após abrir e depois a cada 30 min; faz o backup se `backup_enabled` e o último (`backup_last`) tem mais de 24 h. Também atualiza o `lastbackup` do Lute.
+- **Pasta:** `backup_dir`, ou `<DATAPATH>/backups` se vazia (caminho relativo é recusado). Guarda os `backup_keep` (7) automáticos mais novos; os manuais nunca são apagados.
+- **Restaurar:** `lutanki --restore ARQUIVO.zip`, com o app fechado (o `QLockFile` da pasta de dados é conferido). Valida o manifest e os caminhos do zip (nada fora da pasta), move o banco atual (com `-wal`/`-shm`/`-journal`) e as pastas que o zip traz para `<DATAPATH>/antes_da_restauracao_<data>`, e extrai. As migrações rodam ao abrir, então um backup antigo é atualizado.
+- **Backup do Lute:** desligado uma vez pela migração 005 (o redirecionamento da página inicial para `/backup/backup` e o aviso "Never backed up" sumiriam de qualquer forma com o `lastbackup` em dia, mas haveria dois backups na mesma pasta). O usuário pode religar nas configurações do Lute.
 
 ---
 
@@ -358,12 +380,13 @@ Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da 
   - AnkiConnect falso (servidor HTTP mínimo em thread, que grava as ações recebidas): preparação do tipo de nota, add, update sem duplicar, mudança de baralho, tag `removido`, fila com o Anki "desligado", e `sync` limitado a 1× a cada 10 min;
   - `fields.py`: termo com pai, sem frase (cai no `SentenceLookup`), chinês com pinyin;
   - OCR (`test_ocr.py`, PDFs gerados por `pdfmaker.py`): limpeza (cabeçalho, rodapé, hifenização, parágrafos, CJK), detecção de páginas escaneadas, tarefas com Tesseract falso (só páginas escaneadas, faixa, erro e Continuar, descarte, limpeza de antigas), rotas, desvio do "New book" do Lute e, se instalado, o Tesseract real;
-  - chinês (`test_chinese.py`): conversão de escrita na importação, lista "sempre juntar" e regras de separação no parser, botões do formulário, cores dos tons no cartão.
+  - chinês (`test_chinese.py`): conversão de escrita na importação, lista "sempre juntar" e regras de separação no parser, botões do formulário, cores dos tons no cartão;
+  - extras (`test_extras.py`): limites → nível, só sobe, histórico, agenda de 30 min e botão, configurações; estatísticas; backup (conteúdo do zip, limpeza, `backup_due`, restauração, zip malicioso, `--restore`, rotas, thread).
 - **Manual, ponta a ponta** (com o Anki real): o checklist de verificação do PLANO.md.
 
 ---
 
-## 16. Ordem de implementação (detalhe das fases 1 a 5)
+## 16. Ordem de implementação (detalhe das fases 1 a 6)
 **Fase 1: base**
 1. Fork no GitHub, clone em `~/Desktop/samuel/lutanki`, remoto `upstream`, venv, `lute` rodando e testes do Lute passando.
 2. `lutanki/desktop`: janela, servidor em thread, perfil persistente, SidePanel com abas.
@@ -399,7 +422,11 @@ A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo pr
 4. Cores dos tons no cartão: `Termo`/`Leitura` coloridos, CSS acrescentado ao tipo de nota.
 ✔ Pronto quando: os critérios da fase 5 no PLANO.md passam. **(Testada com o jieba e o opencc reais, contra o Anki falso, e de ponta a ponta na janela sem tela.)**
 
-A fase 6 segue o PLANO.md.
+**Fase 6: extras** (implementada)
+1. Migração `lutanki_status_log`; `client.find_cards`/`cards_info`; `lutanki/anki/reverse_sync.py` e a chamada no worker; configurações e status.
+2. `lutanki/stats.py` e `/lutanki/stats`.
+3. `lutanki/backup.py` (zip, limpeza, thread, restauração), `/lutanki/backup`, `lutanki --restore`, backup do Lute desligado.
+✔ Pronto quando: os critérios da fase 6 no PLANO.md passam. **(Testada contra o Anki falso e de ponta a ponta na janela sem tela; falta a sincronização reversa com o Anki real.)**
 
 ---
 
@@ -410,6 +437,7 @@ A fase 6 segue o PLANO.md.
 | Termo apagado no Lute | tag `lutanki::removido` no Anki, não apaga |
 | Frase de contexto | a primeira encontrada; troca manual |
 | Sincronização com o AnkiWeb | automática, no máximo 1× a cada 10 min |
-| Sincronização reversa | ligada, só sobe o nível |
+| Sincronização reversa | ligada, só sobe o nível: ≥ 3 d → 3, ≥ 7 d → 4, ≥ 21 d → 5; "conhecida" desligada |
+| Backup | diário, zip com banco + mídias (sem o áudio dos livros), 7 automáticos guardados; o do Lute desligado |
 | TTS | edge-tts (online); Piper offline como opção futura |
 | Cartão inverso | desligado por padrão |

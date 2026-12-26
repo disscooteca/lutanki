@@ -80,6 +80,25 @@ def _status_dict():
         for r in rows
     ]
     st["failed"] = sum(1 for e in st["errors"] if e["failed"])
+    st["reverse_enabled"] = lsettings.get_bool(db.session, "reverse_sync")
+    log_rows = db.session.execute(
+        text(
+            "SELECT w.WoText, l.LgName, s.SlOld, s.SlNew, s.SlAt "
+            "FROM lutanki_status_log s JOIN words w ON w.WoID = s.SlWoID "
+            "JOIN languages l ON l.LgID = w.WoLgID "
+            "ORDER BY s.SlAt DESC, s.SlID DESC LIMIT 20"
+        )
+    ).fetchall()
+    st["raised_recent"] = [
+        {
+            "term": (r[0] or "").replace("\u200b", ""),
+            "language": r[1],
+            "old": r[2],
+            "new": r[3],
+            "at": r[4],
+        }
+        for r in log_rows
+    ]
     return st
 
 
@@ -106,6 +125,16 @@ def anki_send_now():
     worker = get_worker()
     if worker is not None:
         worker.wake()
+    return jsonify({"ok": True})
+
+
+@bp.route("/anki/reverse_now", methods=["POST"])
+def anki_reverse_now():
+    "Sincronização de volta (níveis pelo Anki) agora."
+    worker = get_worker()
+    if worker is None:
+        return jsonify({"ok": False, "message": "Só roda no app desktop."})
+    worker.request_reverse_sync()
     return jsonify({"ok": True})
 
 
@@ -163,6 +192,14 @@ def anki_test():
 # Configurações -------------------------------------------------------------
 
 
+REVERSE_DAY_KEYS = (
+    "reverse_level3_days",
+    "reverse_level4_days",
+    "reverse_level5_days",
+    "reverse_known_days",
+)
+
+
 def _script_value(value):
     "Valor do campo Escrita (só as chaves conhecidas)."
     value = (value or "").strip()
@@ -189,6 +226,11 @@ def lutanki_settings():
         lsettings.set_setting(
             session, "auto_ankiweb_sync", f.get("auto_ankiweb_sync") == "on"
         )
+        lsettings.set_setting(session, "reverse_sync", f.get("reverse_sync") == "on")
+        for key in REVERSE_DAY_KEYS:
+            days = _int_or_none(f.get(key))
+            if days is not None and 0 <= days <= 36500:
+                lsettings.set_setting(session, key, days)
         for lang in languages:
             prefix = f"lang_{lang.id}_"
             mn = _int_or_none(f.get(prefix + "min")) or 1
@@ -224,6 +266,8 @@ def lutanki_settings():
         anki_enabled=lsettings.get_bool(session, "anki_enabled"),
         ankiconnect_url=lsettings.get_setting(session, "ankiconnect_url"),
         auto_ankiweb_sync=lsettings.get_bool(session, "auto_ankiweb_sync"),
+        reverse_sync=lsettings.get_bool(session, "reverse_sync"),
+        reverse_days={k: lsettings.get_setting(session, k) for k in REVERSE_DAY_KEYS},
         lang_settings=lang_settings,
         status_options=_status_options(),
         chinese_ids=chinese_ids,

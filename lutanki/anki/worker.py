@@ -6,6 +6,8 @@ Regras (ESPECIFICACAO.md §7.5):
 - Nota existente é sempre atualizada (inclusive a etiqueta de nível).
 - Termo apagado: a nota ganha a etiqueta lutanki::removido; nada é apagado.
 - Anki fechado: os itens ficam na fila.
+- Sincronização de volta (reverse_sync.py): ao conectar e a cada 30 min,
+  os intervalos dos cartões sobem os níveis no Lute.
 """
 
 import logging
@@ -22,6 +24,7 @@ from lutanki.anki.client import AnkiConnectClient, AnkiError, AnkiOffline
 from lutanki.anki.fields import build_note, merge_tags
 from lutanki.anki.notetype import MODEL_NAME, ensure_model
 from lutanki.anki.queue import REMOVED, pending_count
+from lutanki.anki.reverse_sync import run_reverse_sync, thresholds_from_settings
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +33,7 @@ MAX_BACKOFF = 600
 FAILED_AFTER = 5
 AUTO_SYNC_MIN_INTERVAL = 600
 REMOVED_TAG = "lutanki::removido"
+REVERSE_INTERVAL = 1800
 
 
 @dataclass
@@ -44,6 +48,11 @@ class SyncStatus:
     last_ankiweb_sync_at: float = None
     message: str = ""
     recent: list = field(default_factory=list)  # últimos envios
+    last_reverse_at: float = None
+    last_reverse_cards: int = 0
+    last_reverse_raised: int = 0
+    reverse_raised_total: int = 0
+    reverse_message: str = ""
 
     def to_dict(self):
         "Cópia serializável."
@@ -66,7 +75,12 @@ class AnkiSync:
         self._clock = clock
         self._prepared_url = None
         self._decks_ok = set()
+        self._reverse_requested = False
         self.status = SyncStatus()
+
+    def request_reverse_sync(self):
+        "Faz a sincronização de volta na próxima rodada (botão da página)."
+        self._reverse_requested = True
 
     # Fila -----------------------------------------------------------------
 
@@ -263,6 +277,8 @@ class AnkiSync:
                 self.status.sent_total += sent
                 self.status.last_sent_at = self._clock()
                 self._maybe_ankiweb_sync(session, client)
+            if self.status.state == "online":
+                self._maybe_reverse_sync(session, client)
             return self.status.state
         except Exception as ex:  # pylint: disable=broad-exception-caught
             session.rollback()
@@ -275,6 +291,39 @@ class AnkiSync:
                 self._refresh_counts(session)
             except Exception:  # pylint: disable=broad-exception-caught
                 session.rollback()
+
+    def _maybe_reverse_sync(self, session, client):
+        "Sobe os níveis pelos intervalos do Anki, se estiver na hora."
+        last = self.status.last_reverse_at
+        enabled = lsettings.get_bool(session, "reverse_sync")
+        due = enabled and (last is None or self._clock() - last >= REVERSE_INTERVAL)
+        if not (due or self._reverse_requested):
+            return
+        self._reverse_requested = False
+        # Traz do AnkiWeb as revisões feitas no celular antes de ler.
+        self._maybe_ankiweb_sync(session, client)
+        try:
+            result = run_reverse_sync(
+                session, client, thresholds_from_settings(session), self._clock
+            )
+        except AnkiOffline:
+            session.rollback()
+            self._prepared_url = None
+            self.status.state = "offline"
+            self.status.message = "Anki fechado"
+            self._reverse_requested = True  # tenta de novo quando voltar
+            return
+        except Exception as ex:  # pylint: disable=broad-exception-caught
+            session.rollback()
+            log.warning("Sincronização de volta falhou: %s", ex)
+            self.status.reverse_message = str(ex)[:200]
+            self.status.last_reverse_at = self._clock()
+            return
+        self.status.last_reverse_at = self._clock()
+        self.status.last_reverse_cards = result.cards
+        self.status.last_reverse_raised = len(result.raised)
+        self.status.reverse_raised_total += len(result.raised)
+        self.status.reverse_message = ""
 
     def _maybe_ankiweb_sync(self, session, client):
         if not lsettings.get_bool(session, "auto_ankiweb_sync"):
@@ -321,6 +370,11 @@ class AnkiWorker(threading.Thread):
 
     def wake(self):
         "Processa a fila agora (ex.: botão Enviar agora)."
+        self._wake.set()
+
+    def request_reverse_sync(self):
+        "Sincronização de volta agora (botão da página de status)."
+        self.sync.request_reverse_sync()
         self._wake.set()
 
     def stop(self, timeout=3.0):

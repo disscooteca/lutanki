@@ -90,18 +90,49 @@ Para livros digitalizados, em que cada página é uma foto e não há texto para
 - **Pinyin:** o Lute preenche sozinho (com os acentos de tom). No cartão do Anki, o pinyin e os caracteres saem coloridos pelo tom: 1 vermelho, 2 laranja, 3 verde, 4 azul, neutro cinza. O estilo é acrescentado ao tipo de nota `Lutanki` sem apagar o seu.
 - **Dicionário:** a definição pronta usa o Yabla, que às vezes mostra uma verificação do Cloudflare antes de abrir. O [MDBG](https://www.mdbg.net/chinese/dictionary?page=worddict&wdqb=[LUTE]) é uma boa alternativa: troque a URL em *Languages → Mandarin Chinese → Edit*.
 
+## Níveis pelo Anki
+
+O Lutanki lê no Anki o intervalo do cartão **Reconhecer** de cada palavra e sobe o nível no Lute: por padrão, intervalo de 3 dias ou mais → nível 3, 7 → nível 4, 21 → nível 5. "Conhecida" pelo intervalo fica desligada (0); ligue com um número de dias em *Lutanki → Configurações → Níveis pelo Anki*.
+
+- Roda ao conectar com o Anki e depois a cada 30 min, logo após sincronizar com o AnkiWeb (para pegar as revisões feitas no celular). *Status do Anki → Atualizar níveis agora* roda na hora e lista as últimas palavras que subiram.
+- **Só sobe:** nunca desce um nível, e não mexe em palavras "conhecidas" ou ignoradas. A etiqueta `nivel::N` da nota no Anki acompanha.
+
+## Estatísticas
+
+*Lutanki → Estatísticas*: por língua, quantas palavras há em cada nível, quantas viraram nota no Anki, palavras novas por dia e níveis subidos pelo Anki por dia (últimos 30 dias). Passe o mouse numa barra para ver o número, ou abra "Ver como tabela". O tempo de leitura por dia continua no *Stats* do Lute.
+
+## Backup
+
+Uma vez por dia o Lutanki grava um `.zip` com o banco (livros, palavras, níveis, frases) e as mídias: imagens, áudios das palavras e as listas do chinês. Configure em *Lutanki → Backup...*:
+
+- **Pasta:** vazia = `<pasta de dados>/backups`. Melhor uma pasta fora deste disco ou sincronizada com a nuvem (Dropbox, Google Drive, Nextcloud…).
+- Guarda os 7 automáticos mais recentes (mudável). Os feitos com **Fazer backup agora** (`manual_…`) nunca são apagados.
+- O áudio dos livros fica de fora, por padrão, porque pode ser grande.
+- O backup do próprio Lute (só o banco) vem desligado, para não haver dois backups. Dá para religá-lo nas configurações do Lute.
+
+**Restaurar:** feche o Lutanki e rode
+
+```bash
+.venv/bin/lutanki --restore /caminho/lutanki_backup_AAAA-MM-DD_HHMMSS.zip
+```
+
+O banco e as pastas atuais não são apagados: vão para `<pasta de dados>/antes_da_restauracao_<data>`. A página *Backup* mostra o comando pronto para o arquivo mais recente.
+
 ## Testes
 
 ```bash
 .venv/bin/pytest -p no:warnings tests/lutanki             # só o Lutanki (rápido)
-.venv/bin/pytest -p no:warnings tests/unit tests/orm tests/lutanki
+.venv/bin/pytest -p no:warnings tests/unit tests/orm tests/integration tests/lutanki
 ```
+
+Os testes em `tests/features` e `tests/acceptance` (pytest-bdd, navegador) não fazem parte dessa conta: o pytest-bdd instalado não é compatível com o pytest atual.
 
 - Os testes da casca desktop usam o QtWebEngine de verdade, sem janela (`QT_QPA_PLATFORM=offscreen`).
 - Os testes do Anki usam um AnkiConnect falso em memória (`tests/lutanki/fake_anki.py`).
 - Os testes do OCR usam um Tesseract falso e PDFs gerados na hora (`tests/lutanki/pdfmaker.py`). O teste com o Tesseract de verdade roda só se ele estiver instalado com o idioma `spa`; senão aparece como *skipped*.
+- Os testes da fase 6 (`test_extras.py`) cobrem os níveis pelo Anki (com intervalos no Anki falso), as estatísticas, o backup (criar, limpar os antigos, restaurar, `--restore`) e as páginas.
 - Os testes do chinês (`test_chinese.py`) precisam do plugin `lute-mandarin` instalado. Testes do próprio plugin: `cd plugins/lute-mandarin && ../../.venv/bin/pytest tests`.
-- **Falhas esperadas:** 7 testes de japonês, porque o MeCab não está instalado. O japonês não está nos planos; para fazê-los passar, instale `mecab` e `libmecab-dev`.
+- **Falhas esperadas:** 7 testes que usam o japonês, porque o MeCab não está instalado. O japonês não está nos planos; para fazê-los passar, instale `mecab` e `libmecab-dev`.
 
 ## Acompanhar o Lute original
 
@@ -119,4 +150,5 @@ As alterações no núcleo do Lute estão listadas na seção 12 da [ESPECIFICAC
 - **Fase 3 (áudio): implementada.** Áudios detectados nas abas da barra lateral com "Usar este", botões de sites de pronúncia no formulário (dicionários "Audio" do Lute, Forvo por padrão), voz sintética (edge-tts), envio de arquivo, áudio no cartão do Anki; imagem por clique direito e por colar. Testada com sites e Anki falsos e de ponta a ponta na janela (sem tela); falta usar com o Forvo e o Anki reais.
 - **Fase 4 (OCR): implementada.** Detecção de páginas escaneadas, OCR em segundo plano com o Tesseract (retomável), revisão do texto antes de criar o livro, limpeza do texto de qualquer PDF, idioma do OCR por língua, desvio automático a partir do "New book" do Lute. Testada com o Tesseract 5.3.4 real (espanhol, alemão e chinês em PDFs gerados) e de ponta a ponta na janela; falta usar com livros escaneados de verdade.
 - **Fase 5 (chinês): implementada.** Plugin do mandarim instalado, escrita simplificada/tradicional na importação (opencc), segmentação corrigível ("Juntar sempre" / "Separar…" no formulário e a página de listas), pinyin colorido pelo tom no cartão do Anki. Testada com o jieba e o opencc reais e de ponta a ponta na janela; as cores no Anki, só contra o Anki falso.
-- Próxima: **fase 6 (extras: sincronização de volta do Anki, estatísticas, backup)**. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).
+- **Fase 6 (extras): implementada.** Níveis subidos pelo intervalo do Anki (com histórico), página de estatísticas, backup diário em zip com restauração por `lutanki --restore`. Testada contra o Anki falso e de ponta a ponta na janela (sem tela); os níveis pelo Anki, falta com o Anki real.
+- Todas as fases do plano estão feitas. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).

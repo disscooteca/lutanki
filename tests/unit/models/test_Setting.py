@@ -74,7 +74,8 @@ def test_get_backup_settings(us_repo):
     db.session.commit()
     b = us_repo.get_backup_settings()
     assert b.backup_dir == "blah"
-    assert b.backup_auto is True  # initial defaults
+    # Lutanki: o backup do Lute vem desligado (migração lutanki_20261225_005).
+    assert b.backup_auto is False
     assert b.backup_warn is False  # set to 0 above
     assert b.backup_count == 12
     assert b.last_backup_datetime is None

@@ -230,6 +230,9 @@ class MainWindow(QMainWindow):
             "Chinês: segmentação...", lambda: self.open_lute_path("/lutanki/zh")
         )
         menu.addSeparator()
+        menu.addAction("Estatísticas", lambda: self.open_lute_path("/lutanki/stats"))
+        menu.addAction("Backup...", lambda: self.open_lute_path("/lutanki/backup"))
+        menu.addSeparator()
         menu.addAction("Mostrar/ocultar barra lateral (F9)", self.toggle_side)
         menu.addAction("Sair", self.close)
 

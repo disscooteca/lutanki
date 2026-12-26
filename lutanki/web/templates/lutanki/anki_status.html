@@ -22,6 +22,11 @@
     <a href="/lutanki/settings" style="margin-left: 1em">Configurações</a>
   </p>
 
+  <h3>Níveis pelo Anki</h3>
+  <div id="reverso" class="ajuda"></div>
+  <p><button type="button" onclick="lutankiPost('/lutanki/anki/reverse_now')">Atualizar níveis agora</button></p>
+  <div id="subidos" class="ajuda"></div>
+
   <h3>Problemas</h3>
   <div id="erros" class="ajuda">Nenhum.</div>
 
@@ -44,7 +49,7 @@
   }
 
   function hora(t) {
-    return t ? new Date(t * 1000).toLocaleTimeString() : "—";
+    return t ? new Date(t * 1000).toLocaleTimeString("pt-BR") : "—";
   }
 
   function lutankiPost(url) {
@@ -65,6 +70,21 @@
         "<table><tr><th>Palavra</th><th>Língua</th><th>Tentativas</th><th>Erro</th></tr>" +
         erros.map(e => `<tr class="${e.failed ? 'falhou' : ''}"><td>${esc(e.term)}</td><td>${esc(e.language)}</td>` +
           `<td>${e.attempts}</td><td>${esc(e.error)}</td></tr>`).join("") + "</table>";
+
+      document.getElementById("reverso").innerHTML = !st.reverse_enabled
+        ? "Desligado nas configurações (o botão ainda funciona)."
+        : st.last_reverse_at
+          ? `Última leitura: ${hora(st.last_reverse_at)} · ${st.last_reverse_cards} cartões · ` +
+            `${st.last_reverse_raised} nível(is) subido(s)` +
+            (st.reverse_message ? ` · <span class="falhou">${esc(st.reverse_message)}</span>` : "")
+          : "Ainda não leu os cartões nesta sessão (lê quando o Anki conecta e a cada 30 min).";
+      const sub = st.raised_recent || [];
+      const NOME = {98: "Ignorar", 99: "Conhecida"};
+      const niv = (n) => NOME[n] || n;
+      document.getElementById("subidos").innerHTML = sub.length == 0 ? "" :
+        "<table><tr><th>Palavra</th><th>Língua</th><th>Nível</th><th>Quando</th></tr>" +
+        sub.map(r => `<tr><td>${esc(r.term)}</td><td>${esc(r.language)}</td><td>${niv(r.old)} → ${niv(r.new)}</td>` +
+          `<td>${new Date(r.at * 1000).toLocaleString("pt-BR")}</td></tr>`).join("") + "</table>";
 
       const rec = st.recent || [];
       document.getElementById("recentes").innerHTML = rec.length == 0 ? "Nenhum nesta sessão." :

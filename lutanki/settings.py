@@ -14,6 +14,17 @@ DEFAULTS = {
     "anki_enabled": "1",
     "ankiconnect_url": "http://127.0.0.1:8765",
     "auto_ankiweb_sync": "1",
+    # Sincronização de volta (Anki → nível no Lute), fase 6.
+    "reverse_sync": "1",
+    "reverse_level3_days": "3",
+    "reverse_level4_days": "7",
+    "reverse_level5_days": "21",
+    "reverse_known_days": "0",
+    # Backup automático, fase 6. backup_dir vazio = <DATAPATH>/backups.
+    "backup_enabled": "1",
+    "backup_dir": "",
+    "backup_keep": "7",
+    "backup_book_audio": "0",
 }
 
 WELLKNOWN = 99

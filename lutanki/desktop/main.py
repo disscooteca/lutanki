@@ -26,7 +26,40 @@ def _parse_args(argv):
         help=f"porta local do servidor (padrão: {DEFAULT_PORT})",
     )
     parser.add_argument("--debug", action="store_true", help="logs detalhados")
+    parser.add_argument(
+        "--restore",
+        metavar="BACKUP.zip",
+        help="restaura um backup do Lutanki (com o app fechado) e sai",
+    )
     return parser.parse_args(argv)
+
+
+def restore(zip_path, config_arg=None, out=print):
+    """
+    Restaura um backup com o app fechado. Devolve o código de saída.
+    """
+    # pylint: disable=import-outside-toplevel
+    from PySide6.QtCore import QLockFile
+
+    from lute.config.app_config import AppConfig
+    from lutanki.backup import BackupError, restore_backup
+
+    config = AppConfig(ensure_config(config_arg))
+    os.makedirs(config.datapath, exist_ok=True)
+    lock = QLockFile(os.path.join(config.datapath, "lutanki.lock"))
+    if not lock.tryLock(200):
+        out("Feche o Lutanki antes de restaurar um backup.")
+        return 1
+    try:
+        saved = restore_backup(zip_path, config)
+    except BackupError as ex:
+        out(f"Não restaurado: {ex}")
+        return 1
+    finally:
+        lock.unlock()
+    out(f"Backup restaurado em {config.datapath}.")
+    out(f"O que havia antes foi guardado em {saved}.")
+    return 0
 
 
 def main(argv=None):
@@ -36,6 +69,8 @@ def main(argv=None):
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if args.restore:
+        return restore(args.restore, args.config)
 
     # O QtWebEngine precisa ser importado antes de criar a QApplication.
     # pylint: disable=import-outside-toplevel

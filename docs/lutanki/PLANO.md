@@ -89,6 +89,7 @@ Campos: `LuteID` (identificador estável, para **atualizar** em vez de duplicar)
 - Fase 3: escolher um áudio no Forvo/Wiktionary → toca no Anki Desktop e, depois de sincronizar, no AnkiDroid/AnkiMobile.
 - Fase 4: importar um PDF escaneado em alemão e outro em chinês → texto legível e clicável.
 - Fase 5: um livro chinês em tradicional importado como simplificado (ou o contrário); uma palavra que o jieba cortou errado, corrigida com "Juntar sempre", aparece inteira ao reabrir a página; o cartão do Anki mostra o pinyin com tons, colorido.
+- Fase 6: revisar no Anki um cartão até o intervalo passar de 7 dias → a palavra sobe para o nível 4 no Lute; a página de estatísticas mostra as palavras do dia; um backup restaurado com `lutanki --restore` devolve livros, palavras, imagens e áudios.
 - Ponta a ponta: ler uma página, registrar 5 palavras com imagem e áudio, sincronizar o Anki e estudar no celular.
 
 ## Próximo passo

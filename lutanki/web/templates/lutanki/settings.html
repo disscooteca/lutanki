@@ -35,6 +35,22 @@
       Depois de enviar, pedir ao Anki para sincronizar com o AnkiWeb (no máximo a cada 10 minutos)</label>
   </div>
 
+  <h2>Níveis pelo Anki</h2>
+  <div class="linha">
+    <label><input type="checkbox" name="reverse_sync" {% if reverse_sync %}checked{% endif %}>
+      Subir o nível da palavra no Lute conforme o intervalo do cartão no Anki (a cada 30 minutos)</label>
+    <div class="ajuda">Só sobe, nunca desce; "Ignorar" e "Conhecida" ficam como estão.
+      Antes, o Anki sincroniza com o AnkiWeb, para contar as revisões feitas no celular.
+      0 = não usar o limite.</div>
+  </div>
+  <div class="linha">
+    Intervalo de pelo menos
+    <input type="number" min="0" style="width: 4em" name="reverse_level3_days" value="{{ reverse_days.reverse_level3_days }}"> dias → nível 3 ·
+    <input type="number" min="0" style="width: 4em" name="reverse_level4_days" value="{{ reverse_days.reverse_level4_days }}"> → 4 ·
+    <input type="number" min="0" style="width: 4em" name="reverse_level5_days" value="{{ reverse_days.reverse_level5_days }}"> → 5 ·
+    <input type="number" min="0" style="width: 4em" name="reverse_known_days" value="{{ reverse_days.reverse_known_days }}"> → Conhecida
+  </div>
+
   <h2>Por língua</h2>
   <div class="ajuda">Notas novas são criadas só para palavras com nível na faixa escolhida.
     "Conhecida" e "Ignorar" nunca criam notas. Uma nota que já existe é sempre atualizada.</div>

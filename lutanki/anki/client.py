@@ -90,6 +90,14 @@ class AnkiConnectClient:
         "Troca o CSS do tipo de nota."
         return self.invoke("updateModelStyling", model={"name": model, "css": css})
 
+    def find_cards(self, query):
+        "IDs dos cartões que casam com a busca."
+        return self.invoke("findCards", query=query)
+
+    def cards_info(self, card_ids):
+        "Dados dos cartões (intervalo, nota, campos)."
+        return self.invoke("cardsInfo", cards=card_ids)
+
     def find_notes(self, query):
         "IDs das notas que casam com a busca."
         return self.invoke("findNotes", query=query)

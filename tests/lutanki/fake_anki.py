@@ -15,6 +15,7 @@ class FakeAnkiState:
         self.decks = {"Default"}
         self.models = {}  # nome -> campos
         self.styles = {}  # nome -> css
+        self.intervals = {}  # id do cartão -> intervalo (dias; negativo = segundos)
         self.notes = {}  # id -> {deck, model, fields, tags, cards}
         self.media = {}  # nome -> caminho
         self.actions = []
@@ -117,6 +118,36 @@ class FakeAnkiState:
         # Suporta só a busca usada pelo Lutanki: "note:X" "Key:ltN".
         key = query.split('"Key:')[1].rstrip('"')
         return [nid for nid, n in self.notes.items() if n["fields"].get("Key") == key]
+
+    def a_findCards(self, query):  # noqa: N802
+        # Suporta só a busca da sincronização de volta: "note:X" card:1.
+        model = query.split('"note:')[1].split('"')[0]
+        assert "card:1" in query
+        return [n["cards"][0] for n in self.notes.values() if n["model"] == model]
+
+    def a_cardsInfo(self, cards):  # noqa: N802
+        ret = []
+        for cid in cards:
+            for nid, n in self.notes.items():
+                if cid in n["cards"]:
+                    ret.append(
+                        {
+                            "cardId": cid,
+                            "note": nid,
+                            "ord": n["cards"].index(cid),
+                            "interval": self.intervals.get(cid, 0),
+                            "fields": {
+                                k: {"value": v, "order": i}
+                                for i, (k, v) in enumerate(n["fields"].items())
+                            },
+                        }
+                    )
+        return ret
+
+    def set_interval(self, key, days):
+        "Define o intervalo do cartão Reconhecer da nota com esta Key."
+        note = self.notes_by_key()[key]
+        self.intervals[note["cards"][0]] = days
 
     def a_changeDeck(self, cards, deck):  # noqa: N802
         for n in self.notes.values():

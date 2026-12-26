@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: estatísticas{% endblock %}
+{% block header %}Estatísticas do vocabulário{% endblock %}
+
+{% macro day_chart(id, title, bars, total, color_class, empty_hint='') %}
+<figure class="lx-chart" aria-label="{{ title }}">
+  <figcaption><b>{{ title }}</b> · {{ total }} nos últimos {{ bars | length }} dias</figcaption>
+  {% if not total %}
+  <p class="lx-vazio">Nenhum{{ ' ainda' if empty_hint else '' }}.{% if empty_hint %} {{ empty_hint }}{% endif %}</p>
+  {% else %}
+  <div class="lx-plot">
+    {% for b in bars %}
+    <div class="lx-col" tabindex="0" data-tip="{{ b.day.strftime('%d/%m') }}: {{ b.count }}"
+         aria-label="{{ b.day.strftime('%d/%m') }}: {{ b.count }}">
+      {% if b.count %}<div class="lx-bar {{ color_class }}" style="height: {{ [b.height, 2] | max }}%"></div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="lx-axis"><span>{{ bars[0].day.strftime('%d/%m') }}</span><span>{{ bars[-1].day.strftime('%d/%m') }}</span></div>
+  <details><summary>Ver como tabela</summary>
+    <table class="lx-table"><tr><th>Dia</th><th>Quantidade</th></tr>
+      {% for b in bars | reverse %}{% if b.count %}<tr><td>{{ b.day.strftime('%d/%m/%Y') }}</td><td>{{ b.count }}</td></tr>{% endif %}{% endfor %}
+    </table>
+  </details>
+  {% endif %}
+</figure>
+{% endmacro %}
+
+{% block body %}
+<style>
+  .lx-stats { max-width: 1000px; --s1: #257de0; --s3: #00b894; --txt2: #666; --grid: #e4e4e4; }
+  .lx-stats .resumo { border-collapse: collapse; margin: 0.5em 0 1.5em; }
+  .lx-stats .resumo th, .lx-stats .resumo td { padding: 4px 12px; text-align: right; border-bottom: 1px solid #ddd; }
+  .lx-stats .resumo th:first-child, .lx-stats .resumo td:first-child { text-align: left; }
+  .lx-stats .ajuda { color: var(--txt2); font-size: 0.9em; }
+  .lx-lang { margin: 1.5em 0; }
+  .lx-charts { display: flex; flex-wrap: wrap; gap: 2em; }
+  .lx-chart { margin: 0; width: 440px; max-width: 100%; }
+  .lx-chart figcaption { font-size: 0.95em; margin-bottom: 0.4em; }
+  .lx-plot { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--grid); }
+  .lx-col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; cursor: default; }
+  .lx-col:hover, .lx-col:focus { background: rgba(0,0,0,0.04); outline: none; }
+  .lx-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; }
+  .lx-bar.s1 { background: var(--s1); }
+  .lx-bar.s3 { background: var(--s3); }
+  .lx-vazio { color: var(--txt2); margin: 0.4em 0 1em; }
+  .lx-axis { display: flex; justify-content: space-between; font-size: 0.8em; color: var(--txt2); margin-top: 2px; }
+  .lx-chart details { font-size: 0.85em; margin-top: 0.3em; color: var(--txt2); }
+  .lx-table td, .lx-table th { padding: 1px 10px 1px 0; text-align: left; }
+  #lx-tip { position: fixed; pointer-events: none; background: #191919; color: #fff; font-size: 0.85em;
+            padding: 3px 7px; border-radius: 4px; display: none; z-index: 10; white-space: nowrap; }
+</style>
+
+<div class="lx-stats">
+  {% if not languages %}
+  <p>Nenhuma palavra registrada ainda.</p>
+  {% else %}
+  <table class="resumo">
+    <tr><th>Língua</th>{% for s, label in status_columns %}<th>{{ label }}</th>{% endfor %}
+      <th>Total</th><th>Aprendidas</th><th>No Anki</th><th>Ignoradas</th></tr>
+    {% for lg in languages %}
+    <tr><td>{{ lg.name }}</td>
+      {% for s, label in status_columns %}<td>{{ lg.by_status[s] }}</td>{% endfor %}
+      <td><b>{{ lg.total }}</b></td><td>{{ lg.learned }}</td><td>{{ lg.anki_notes }}</td><td>{{ lg.ignored }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="ajuda">Aprendidas = nível 5 + Conhecida. "No Anki" = notas criadas pelo Lutanki.
+    Palavras lidas por dia: <a href="/stats">Stats</a> do Lute.</p>
+
+  {% for lg in languages %}
+  <section class="lx-lang">
+    <h3>{{ lg.name }}</h3>
+    <div class="lx-charts">
+      {{ day_chart("novas-" ~ lg.language_id, "Palavras novas por dia", lg.new_days, lg.new_total, "s1") }}
+      {{ day_chart("anki-" ~ lg.language_id, "Níveis subidos pelo Anki por dia", lg.raised_days, lg.raised_total, "s3",
+          "Sobem quando o intervalo do cartão no Anki passa dos limites das configurações.") }}
+    </div>
+  </section>
+  {% endfor %}
+  {% endif %}
+</div>
+<div id="lx-tip" role="tooltip"></div>
+
+<script>
+  (function () {
+    const tip = document.getElementById("lx-tip");
+    function show(el) {
+      const r = el.getBoundingClientRect();
+      tip.textContent = el.dataset.tip;
+      tip.style.display = "block";
+      tip.style.left = Math.max(4, r.left + r.width / 2 - tip.offsetWidth / 2) + "px";
+      tip.style.top = (r.top - tip.offsetHeight - 6) + "px";
+    }
+    document.querySelectorAll(".lx-col").forEach((el) => {
+      el.addEventListener("mouseenter", () => show(el));
+      el.addEventListener("focus", () => show(el));
+      el.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+      el.addEventListener("blur", () => { tip.style.display = "none"; });
+    });
+  })();
+</script>
+{% endblock %}
