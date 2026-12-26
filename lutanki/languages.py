@@ -1,5 +1,6 @@
 """
-Dados por língua usados pelo Lutanki: código ISO (Forvo) e voz padrão do TTS.
+Dados por língua usados pelo Lutanki: código ISO (Forvo), voz padrão do TTS
+e idioma padrão do OCR (Tesseract).
 
 A chave é o nome da língua no Lute (minúsculas). Línguas fora da tabela
 funcionam igual, só sem os padrões (o usuário escolhe a voz).
@@ -54,6 +55,55 @@ _LANGS = {
 }
 
 
+# nome no Lute: idioma do Tesseract (pacote apt tesseract-ocr-<código com hífen>)
+_OCR = {
+    "afrikaans": "afr",
+    "albanian": "sqi",
+    "basque": "eus",
+    "bosnian": "bos",
+    "bulgarian": "bul",
+    "catalan": "cat",
+    "chinese": "chi_sim",
+    "mandarin chinese": "chi_sim",
+    "classical chinese": "chi_tra",
+    "croatian": "hrv",
+    "czech": "ces",
+    "danish": "dan",
+    "dutch": "nld",
+    "english": "eng",
+    "esperanto": "epo",
+    "estonian": "est",
+    "finnish": "fin",
+    "french": "fra",
+    "galician": "glg",
+    "german": "deu",
+    "greek": "ell",
+    "hungarian": "hun",
+    "icelandic": "isl",
+    "irish": "gle",
+    "italian": "ita",
+    "japanese": "jpn",
+    "korean": "kor",
+    "latin": "lat",
+    "latvian": "lav",
+    "lithuanian": "lit",
+    "macedonian": "mkd",
+    "norwegian": "nor",
+    "polish": "pol",
+    "portuguese": "por",
+    "romanian": "ron",
+    "russian": "rus",
+    "serbian": "srp",
+    "slovak": "slk",
+    "slovene": "slv",
+    "spanish": "spa",
+    "swedish": "swe",
+    "turkish": "tur",
+    "ukrainian": "ukr",
+    "welsh": "cym",
+}
+
+
 def _lookup(language_name):
     return _LANGS.get((language_name or "").strip().lower(), (None, None))
 
@@ -78,3 +128,8 @@ def default_audio_sites(language_name):
     if code:
         forvo += f"#{code}"
     return [forvo]
+
+
+def default_ocr_lang(language_name):
+    "Idioma padrão do Tesseract para a língua, ou None."
+    return _OCR.get((language_name or "").strip().lower())

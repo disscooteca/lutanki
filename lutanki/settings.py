@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy import text
 
-from lutanki.languages import default_tts_voice
+from lutanki.languages import default_ocr_lang, default_tts_voice
 
 # Configurações globais e seus padrões.
 DEFAULTS = {
@@ -60,6 +60,13 @@ class LanguageSettings:
     max_status: int = 5
     reverse: bool = False
     tts_voice_override: str = None
+    ocr_lang_override: str = None
+
+    @property
+    def ocr_lang(self):
+        "Idioma(s) do Tesseract (ex. 'spa' ou 'deu+eng'); None se não houver."
+        custom = (self.ocr_lang_override or "").strip()
+        return custom or default_ocr_lang(self.language_name)
 
     @property
     def tts_voice(self):
@@ -85,7 +92,7 @@ def get_language_settings(session, language):
     row = session.execute(
         text(
             "SELECT LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse, "
-            "LsTtsVoice "
+            "LsTtsVoice, LsOcrLang "
             "FROM lutanki_language_settings WHERE LsLgID = :id"
         ),
         {"id": language.id},
@@ -101,6 +108,7 @@ def get_language_settings(session, language):
         max_status=row[3],
         reverse=bool(row[4]),
         tts_voice_override=row[5],
+        ocr_lang_override=row[6],
     )
 
 
@@ -110,11 +118,11 @@ def save_language_settings(session, ls):
         text(
             "INSERT INTO lutanki_language_settings "
             "(LsLgID, LsAnkiEnabled, LsDeckName, LsMinStatus, LsMaxStatus, LsReverse, "
-            "LsTtsVoice) VALUES (:id, :en, :deck, :mn, :mx, :rev, :voice) "
+            "LsTtsVoice, LsOcrLang) VALUES (:id, :en, :deck, :mn, :mx, :rev, :voice, :ocr) "
             "ON CONFLICT(LsLgID) DO UPDATE SET LsAnkiEnabled = excluded.LsAnkiEnabled, "
             "LsDeckName = excluded.LsDeckName, LsMinStatus = excluded.LsMinStatus, "
             "LsMaxStatus = excluded.LsMaxStatus, LsReverse = excluded.LsReverse, "
-            "LsTtsVoice = excluded.LsTtsVoice"
+            "LsTtsVoice = excluded.LsTtsVoice, LsOcrLang = excluded.LsOcrLang"
         ),
         {
             "id": ls.language_id,
@@ -124,5 +132,6 @@ def save_language_settings(session, ls):
             "mx": ls.max_status,
             "rev": int(ls.reverse),
             "voice": (ls.tts_voice_override or "").strip() or None,
+            "ocr": (ls.ocr_lang_override or "").strip() or None,
         },
     )

@@ -314,3 +314,19 @@ def test_term_bridge_finds_form_in_iframe_and_updates_it(qapp, tmp_path):
     finally:
         _dispose(page, profile)
         site.stop()
+
+
+def test_ocr_status_text():
+    "Texto do OCR na barra de status."
+    from lutanki.desktop.window import ocr_status_text
+
+    class _Job:  # pylint: disable=too-few-public-methods
+        def __init__(self, status, done, total):
+            self._s = {"status": status, "done": done, "total": total}
+
+        def status_dict(self):
+            return self._s
+
+    assert ocr_status_text(None) == ""
+    assert ocr_status_text(_Job("queued", 0, 5)) == "OCR: na fila"
+    assert ocr_status_text(_Job("running", 2, 5)) == "OCR: 2/5 páginas"

@@ -28,7 +28,7 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 ├─ lutanki/                   NOVO: todo o código do Lutanki
 │  ├─ __init__.py             init_app(app): migrações, listeners, blueprint, função de template
 │  ├─ settings.py             configurações globais e por língua
-│  ├─ languages.py            por língua: código ISO (Forvo) e voz padrão do TTS
+│  ├─ languages.py            por língua: código ISO (Forvo), voz padrão do TTS e idioma do OCR
 │  ├─ desktop/
 │  │  ├─ main.py              ponto de entrada `lutanki` (QApplication)
 │  │  ├─ server.py            sobe o Flask/waitress numa thread (+ worker do Anki)
@@ -51,9 +51,11 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 │  │  ├─ tts.py               voz sintética (edge-tts)
 │  │  └─ commons.py           busca no Wikimedia Commons / Lingua Libre (depois)
 │  ├─ ocr/
-│  │  ├─ pdf.py               extração com detecção de páginas-imagem
-│  │  └─ cleanup.py           cabeçalhos, rodapés, hifenização, parágrafos
-│  ├─ web/                    blueprint Flask `/lutanki/*` (routes.py, audio.py), templates
+│  │  ├─ pdf.py               análise e extração (pdfium), detecção de páginas-imagem, renderização
+│  │  ├─ cleanup.py           cabeçalhos, rodapés, hifenização, parágrafos, CJK
+│  │  ├─ tesseract.py         chamada ao programa tesseract (subprocess)
+│  │  └─ jobs.py              tarefas de OCR em segundo plano, gravadas em disco
+│  ├─ web/                    blueprint Flask `/lutanki/*` (routes.py, audio.py, ocr.py), templates
 │  └─ db/migrations/          SQL próprio (lutanki_*.sql)
 ├─ packaging/                 .desktop, ícone, script AppImage/PyInstaller
 └─ tests/lutanki/             testes do Lutanki (+ AnkiConnect falso)
@@ -68,8 +70,8 @@ lutanki/                      ← raiz do repo (fork do lute-v3)
 | Base | Python 3.12, Lute v3 (Flask 2.3, SQLAlchemy 2, waitress) | já é o que o Lute usa |
 | Casca desktop | **PySide6** (QtWebEngine) | wheel já traz o Chromium |
 | HTTP | `urllib` (biblioteca padrão) | AnkiConnect e downloads de áudio/imagem |
-| Renderizar PDF | **pypdfium2** | licença permissiva (evita PyMuPDF, que é AGPL) |
-| OCR | **pytesseract** + `tesseract-ocr` do sistema | pacotes: `por eng spa fra deu ita rus chi_sim chi_tra kor` |
+| PDF (texto e renderização) | **pypdfium2** | licença permissiva (evita PyMuPDF, que é AGPL); extrai o texto melhor que o pypdf (ex. espaços do coreano) |
+| OCR | `tesseract-ocr` do sistema, chamado por `subprocess` | sem pytesseract nem Pillow: a página vai como PGM; pacotes `tesseract-ocr-<lang>` |
 | Chinês | plugin `lute-mandarin` (jieba + pypinyin) + **opencc** | opencc para simplificado ↔ tradicional |
 | Coreano | **kiwipiepy** | lematização (먹었어요 → 먹다) |
 | TTS | **edge-tts** (vozes neurais, online) | API não oficial: fica atrás de uma interface para trocar por Piper (offline) depois |
@@ -107,7 +109,7 @@ O diretório de dados é o do Lute (`platformdirs`, configurado em `config.yml`)
 │ │                │  - botões de dicionário        │ │  QWebEngineView real  │ │
 │ │                │  (área dos iframes oculta)     │ │  + barra de ações     │ │
 │ └────────────────┴────────────────────────────────┘ └───────────────────────┘ │
-│ Barra de status: "Anki: conectado · 3 pendentes [Enviar agora]"  OCR: 40%    │
+│ Barra de status: "Anki: conectado · 3 na fila"  "OCR: 12/80 páginas"         │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 - O SidePanel pode ser recolhido (atalho), e a largura fica salva em `QSettings`.
@@ -255,18 +257,33 @@ Na inicialização e a cada 30 min, se ativa:
 
 ---
 
-## 10. OCR de PDF
-Ponto de entrada: `_get_pdf_content` em `lute/book/service.py` passa a chamar `lutanki.ocr.pdf.extract_text(stream, lang)` (patch, §12).
+## 10. OCR de PDF (fase 4)
+Pontos de entrada:
+- `_get_pdf_content` em `lute/book/service.py` chama `lutanki.ocr.pdf.extract_text(bytes)`. Um PDF com páginas escaneadas lança `OcrNeeded`, embrulhado em `BookImportException` (a mensagem serve também para o CLI do Lute).
+- O `new()` de `lute/book/routes.py` reconhece essa causa e redireciona para `lutanki.web.ocr.start_from_import`, que guarda o áudio do livro (se houver) e cria a tarefa com título, língua, tags e fonte do formulário.
+- `/lutanki/ocr`: formulário próprio (PDF, língua, título, faixa de páginas, layout, "OCR em todas as páginas", fonte) e a lista "Importações em aberto".
 
-1. Para cada página, extrai o texto com `pypdf` (como o Lute faz hoje).
-2. Uma página com menos de 20 caracteres úteis é tratada como **imagem**: é renderizada com `pypdfium2` a 300 dpi e passa por `pytesseract` com `LsOcrLang` (para o chinês, use `--psm 6` e `chi_sim` ou `chi_tra`).
-3. Se o PDF tiver páginas-imagem, o processamento roda como **tarefa em segundo plano**: `POST /lutanki/ocr` devolve um job id, a página de progresso consulta `/lutanki/ocr/<job>`, e no fim abre o formulário de novo livro do Lute já preenchido para revisão.
-4. `cleanup.py` (vale também para PDFs com texto, e melhora a importação atual):
-   - remove linhas repetidas em mais de 50% das páginas (cabeçalhos e rodapés) e números de página isolados;
-   - junta palavras hifenizadas na quebra de linha (`pala-\nvra` → `palavra`), exceto em CJK;
-   - junta linhas em parágrafos; uma linha em branco separa parágrafos;
-   - em CJK, remove os espaços espúrios que o OCR põe entre caracteres.
-5. Se o `tesseract` não estiver instalado, mostra uma mensagem clara com o comando `apt`.
+Análise (`pdf.py`, tudo com o pdfium, sob uma trava global porque ele não aceita threads simultâneas):
+1. O texto de cada página sai do `PdfTextPage`. O marcador `\x02` de hífen de fim de linha vira `-\n`.
+2. Uma página é **escaneada** se tem menos de 20 letras/números e imagens cobrindo pelo menos 25% da área.
+3. O PDF **pede OCR** se pelo menos 20% das páginas são escaneadas, ou se o resto do texto tem menos de 200 caracteres. Um livro com poucas ilustrações de página inteira entra direto.
+
+Tarefa (`jobs.py`):
+- Pasta `<DATAPATH>/lutanki_ocr/<id de 12 hex>/` com `source.pdf`, `meta.json` e `pages/NNNN.txt`. As páginas com texto são gravadas na criação; as escaneadas, à medida que o OCR termina.
+- Uma thread processa uma tarefa por vez. O pdfium renderiza uma página por vez (300 dpi, tons de cinza, até 7000 px no lado maior, gravada como PGM), e até `min(4, núcleos/2)` processos `tesseract` rodam em paralelo, cada um com `OMP_THREAD_LIMIT=1`.
+- Comando: `tesseract img stdout -l <LsOcrLang> --dpi N --psm 4`. O psm 4 ("uma coluna") é o padrão porque o automático (psm 3) devolveu quase nada em coreano nos testes. "Automático" fica como opção para páginas com colunas. Em chinês/japonês, `-c preserve_interword_spaces=1`.
+- Estados: `queued`, `running`, `done`, `error`, `cancelled`, `interrupted`. Uma tarefa achada no disco sem todas as páginas é `interrupted`. **Continuar** relê o idioma da língua e processa só as páginas sem arquivo.
+- Antes de começar, `tesseract.check` confere o programa e os idiomas (`--list-langs`). A mensagem traz o comando `apt` exato (`chi_sim` → `tesseract-ocr-chi-sim`).
+- Tarefas com mais de 14 dias são apagadas quando o gerenciador inicia. O caminho do tesseract pode ser trocado com `LUTANKI_TESSERACT`.
+
+Revisão (`/lutanki/ocr/<id>`): enquanto roda, barra de progresso com consulta a `/status` a cada segundo e o botão Parar. No fim: título, língua, tags, fonte e o texto limpo numa caixa editável. **Criar o livro** usa o `Service.import_book` do Lute e apaga a tarefa. Páginas em que o OCR não achou texto são avisadas.
+
+Limpeza (`cleanup.py`, vale também para PDFs com texto; a escrita CJK é detectada pelo próprio texto):
+- remove números de página soltos no topo/pé e linhas repetidas no topo/pé (2 primeiras e 2 últimas linhas) em ≥ 50% das páginas (mínimo 3). Os números são ignorados na comparação; só contam páginas com 3+ linhas;
+- junta `pala-\nvra` → `palavra` quando a linha seguinte começa em minúscula (exceto em CJK);
+- parágrafos: linha em branco, travessão de diálogo, ou linha que termina em pontuação final e é mais curta que 85% da linha típica (percentil 75); um título curto seguido de maiúscula também quebra. Um parágrafo sem pontuação final continua na página seguinte;
+- CJK: junta as linhas sem espaço e tira os espaços entre caracteres Han/kana. O hangul fica de fora, porque o coreano usa espaços;
+- saída: parágrafos separados por uma linha em branco.
 
 ---
 
@@ -286,9 +303,10 @@ Ponto de entrada: `_get_pdf_content` em `lute/book/service.py` passa a chamar `l
 |---|---|
 | `lute/app_factory.py` | chamar `lutanki.init_app(app)` no fim de `_create_app` (**feito na fase 2**) |
 | `lute/language/forms.py` | adicionar `("audio", "Audio")` em `usefor` (**feito na fase 3**) |
-| `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr` |
+| `lute/book/service.py` | `_get_pdf_content` delega para `lutanki.ocr.pdf.extract_text` (**feito na fase 4**) |
+| `lute/book/routes.py` | `new()`: PDF com páginas escaneadas → `lutanki.web.ocr.start_from_import` e redireciona para o OCR (**feito na fase 4**) |
 | `lute/templates/term/_form.html` | incluir `{% include "lutanki/term_extras.html" %}`: linha de áudio e colar imagem (**feito na fase 3**; vale para o formulário da leitura e o da lista de termos) |
-| `pyproject.toml` | extra `desktop` (PySide6, edge-tts) e comando `lutanki` (**feito nas fases 1 e 3**) |
+| `pyproject.toml` | extra `desktop` (PySide6, edge-tts), comando `lutanki` e a dependência `pypdfium2` (**feito nas fases 1, 3 e 4**) |
 
 Os dicionários na barra lateral não precisaram de nenhuma alteração no Lute (§5.3).
 
@@ -297,11 +315,11 @@ A exportação manual do Lute para o Anki (`lute/ankiexport`) continua lá, into
 ---
 
 ## 13. Telas novas (blueprint `/lutanki`)
-Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. OCR e sincronização reversa entram nas fases seguintes.
+Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da janela e pelo botão "Anki: …" da barra de status. Fase 3: coluna "Voz sintética" por língua em `/lutanki/settings`. Fase 4: coluna "OCR" por língua, `/lutanki/ocr` (menu **Lutanki → Importar PDF escaneado**) e `/lutanki/ocr/<id>` (progresso e revisão, também pelo botão "OCR: …" da barra de status). A sincronização reversa entra numa fase seguinte.
 
 - **Configurações → Lutanki:** URL do AnkiConnect + "Testar conexão", tipo de nota, sincronização automática com o AnkiWeb, sincronização reversa (limites), e uma tabela por língua (baralho, ativo, faixa de níveis, cartão inverso, voz do TTS, idioma do OCR).
 - **Status do Anki:** pendentes, falhas (com a mensagem de erro e um botão de tentar de novo), último envio, botão "Reenviar tudo desta língua".
-- **Progresso do OCR.**
+- **Importar PDF escaneado / progresso e revisão do OCR** (§10).
 
 ---
 
@@ -318,13 +336,13 @@ Fase 2: `/lutanki/settings` e `/lutanki/anki`, abertas pelo menu **Lutanki** da 
 - **`tests/lutanki/`:**
   - AnkiConnect falso (servidor HTTP mínimo em thread, que grava as ações recebidas): preparação do tipo de nota, add, update sem duplicar, mudança de baralho, tag `removido`, fila com o Anki "desligado", e `sync` limitado a 1× a cada 10 min;
   - `fields.py`: termo com pai, sem frase (cai no `SentenceLookup`), chinês com pinyin;
-  - `cleanup.py`: casos de cabeçalho, rodapé, hifenização e CJK;
+  - OCR (`test_ocr.py`, PDFs gerados por `pdfmaker.py`): limpeza (cabeçalho, rodapé, hifenização, parágrafos, CJK, coreano), detecção de páginas escaneadas, tarefas com Tesseract falso (só páginas escaneadas, faixa, erro e Continuar, descarte, limpeza de antigas), rotas, desvio do "New book" do Lute e, se instalado, o Tesseract real;
   - parser coreano: lematização de exemplos.
 - **Manual, ponta a ponta** (com o Anki real): o checklist de verificação do PLANO.md.
 
 ---
 
-## 16. Ordem de implementação (detalhe das fases 1 a 3)
+## 16. Ordem de implementação (detalhe das fases 1 a 4)
 **Fase 1: base**
 1. Fork no GitHub, clone em `~/Desktop/samuel/lutanki`, remoto `upstream`, venv, `lute` rodando e testes do Lute passando.
 2. `lutanki/desktop`: janela, servidor em thread, perfil persistente, SidePanel com abas.
@@ -347,7 +365,13 @@ A ponte QWebChannel (§5.2) fica para a fase 3, quando o formulário do termo pr
 4. Campo `Audio` e mídia no Anki; voz por língua nas configurações.
 ✔ Pronto quando: os critérios da fase 3 no PLANO.md passam (áudio do Forvo/Wiktionary tocando no Anki Desktop e no celular). **(Testada com sites e Anki falsos e de ponta a ponta na janela sem tela; falta o uso real.)**
 
-Fases 4–6 seguem o PLANO.md, com o detalhamento das seções 10–11.
+**Fase 4: OCR** (implementada)
+1. `lutanki/ocr/` (pdf, cleanup, tesseract, jobs) e o idioma do OCR por língua (`LsOcrLang`, padrões em `languages.py`).
+2. `_get_pdf_content` → `lutanki.ocr`; `new()` do Lute → OCR quando há páginas escaneadas.
+3. Rotas e telas `lutanki/web/ocr.py` (formulário, progresso, revisão, importações em aberto); menu e "OCR: x/y" na barra de status.
+✔ Pronto quando: os critérios da fase 4 no PLANO.md passam (PDF escaneado em alemão e em chinês → texto legível e clicável). **(Testada com o Tesseract real em PDFs gerados, em espanhol, alemão, chinês e coreano, e de ponta a ponta na janela sem tela; falta um livro escaneado de verdade.)**
+
+Fases 5–6 seguem o PLANO.md, com o detalhamento da seção 11.
 
 ---
 

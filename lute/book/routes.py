@@ -29,6 +29,8 @@ from lute.models.repositories import (
     LanguageRepository,
 )
 from lute.book.model import Book, Repository
+from lutanki.ocr import pdf as lutanki_pdf
+from lutanki.web import ocr as lutanki_ocr
 
 
 bp = Blueprint("book", __name__, url_prefix="/book")
@@ -130,6 +132,9 @@ def new():
             book = svc.import_book(b, db.session)
             return redirect(f"/read/{book.id}/page/1", 302)
         except BookImportException as e:
+            # Lutanki: PDF com páginas escaneadas → OCR em segundo plano.
+            if isinstance(e.cause, lutanki_pdf.OcrNeeded):
+                return redirect(lutanki_ocr.start_from_import(b, form, e.cause), 302)
             flash(e.message, "notice")
 
     # Don't set the current language before submit.

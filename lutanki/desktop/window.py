@@ -15,6 +15,7 @@ from lutanki import __version__ as lutanki_version
 from lutanki.desktop.pages import LutePage
 from lutanki.desktop.sidepanel import SidePanel
 from lutanki.desktop.termbridge import TermBridge
+from lutanki.ocr import jobs as ocr_jobs
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,16 @@ _ANKI_STATES = {
     "disabled": "desativado",
     "error": "erro",
 }
+
+
+def ocr_status_text(job):
+    "Texto curto do OCR em andamento, ou '' se não houver."
+    if job is None:
+        return ""
+    state = job.status_dict()
+    if state["status"] == "queued":
+        return "OCR: na fila"
+    return f"OCR: {state['done']}/{state['total']} páginas"
 
 
 def anki_status_text(status):
@@ -83,8 +94,16 @@ class MainWindow(QMainWindow):
         self.anki_button.setToolTip("Status do envio ao Anki")
         self.anki_button.clicked.connect(lambda: self.open_lute_path("/lutanki/anki"))
         self.statusBar().addWidget(self.anki_button)
+        self.ocr_button = QPushButton("", self)
+        self.ocr_button.setFlat(True)
+        self.ocr_button.setToolTip("Ver o OCR em andamento")
+        self.ocr_button.clicked.connect(self.open_ocr_job)
+        self.ocr_button.hide()
+        self.statusBar().addWidget(self.ocr_button)
+        self._ocr_job_id = None
         self._anki_timer = QTimer(self)
         self._anki_timer.timeout.connect(self.refresh_anki_status)
+        self._anki_timer.timeout.connect(self.refresh_ocr_status)
         self._anki_timer.start(2000)
 
         self._add_menu()
@@ -143,6 +162,37 @@ class MainWindow(QMainWindow):
         status = worker.status() if worker is not None else None
         self.anki_button.setText(anki_status_text(status))
 
+    # OCR ----------------------------------------------------------------
+
+    def refresh_ocr_status(self):
+        "Mostra o progresso do OCR em andamento na barra de status."
+        job = ocr_jobs.active_job()
+        if job is not None:
+            self._ocr_job_id = job.id
+            self.ocr_button.setText(ocr_status_text(job))
+            self.ocr_button.show()
+        elif self._ocr_job_id is not None:
+            # Terminou: o botão fica até o usuário abrir a página do OCR ou
+            # a tarefa sumir (livro criado ou importação descartada).
+            path = self.lute_view.url().path()
+            if (
+                ocr_jobs.find_job(self._ocr_job_id) is None
+                or path == f"/lutanki/ocr/{self._ocr_job_id}"
+            ):
+                self._ocr_job_id = None
+                self.ocr_button.hide()
+            else:
+                self.ocr_button.setText("OCR: terminou, clique para ver")
+        else:
+            self.ocr_button.hide()
+
+    def open_ocr_job(self):
+        "Abre a página do OCR (progresso ou revisão)."
+        if self._ocr_job_id:
+            self.open_lute_path(f"/lutanki/ocr/{self._ocr_job_id}")
+        else:
+            self.open_lute_path("/lutanki/ocr")
+
     def open_lute_path(self, path):
         "Abre uma página do Lute (ex. /lutanki/settings) na janela principal."
         self.lute_view.setUrl(QUrl(self._server.url + path))
@@ -166,11 +216,16 @@ class MainWindow(QMainWindow):
         menu.addAction("Início do Lute", lambda: self.open_lute_path("/"))
         menu.addSeparator()
         menu.addAction(
-            "Configurações (Anki e áudio)...",
+            "Configurações (Anki, áudio e OCR)...",
             lambda: self.open_lute_path("/lutanki/settings"),
         )
         menu.addAction("Status do Anki", lambda: self.open_lute_path("/lutanki/anki"))
         menu.addAction("Enviar ao Anki agora", self.send_to_anki_now)
+        menu.addSeparator()
+        menu.addAction(
+            "Importar PDF escaneado (OCR)...",
+            lambda: self.open_lute_path("/lutanki/ocr"),
+        )
         menu.addSeparator()
         menu.addAction("Mostrar/ocultar barra lateral (F9)", self.toggle_side)
         menu.addAction("Sair", self.close)

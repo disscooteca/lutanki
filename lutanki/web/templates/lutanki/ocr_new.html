@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: importar PDF escaneado{% endblock %}
+{% block header %}Importar PDF escaneado (OCR){% endblock %}
+
+{% block body %}
+<style>
+  .lutanki-form { max-width: 820px; }
+  .lutanki-form .linha { margin: 0.8em 0; }
+  .lutanki-form label.titulo { display: inline-block; min-width: 9em; }
+  .lutanki-form input[type=text] { width: 26em; }
+  .lutanki-form input[type=number] { width: 5em; }
+  .lutanki-form .ajuda { color: #666; font-size: 0.9em; margin-top: 0.2em; }
+  .lutanki-aviso { background: #fff4e0; border: 1px solid #e0b060; padding: 8px 12px; margin: 0.8em 0; }
+  .lutanki-aviso code { user-select: all; }
+  .lutanki-jobs td { padding: 3px 14px 3px 0; }
+</style>
+
+<div class="lutanki-form">
+  <p>Para livros digitalizados (páginas que são fotos). O texto é lido pelo
+    <a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a> no seu computador, página por página;
+    no fim você revisa o texto antes de criar o livro. PDFs com texto normal também podem ser importados pelo
+    "Novo livro" do Lute: se ele achar páginas escaneadas, manda para cá sozinho.</p>
+
+  {% if open_jobs %}
+  <h3>Importações em aberto</h3>
+  <table class="lutanki-jobs">
+    {% for job, label in open_jobs %}
+    {% set st = job.status_dict() %}
+    <tr>
+      <td><a href="/lutanki/ocr/{{ job.id }}">{{ job.meta.title }}</a></td>
+      <td>{{ label }}</td>
+      <td>{{ st.done }} de {{ st.total }} páginas</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <h3>Nova importação</h3>
+  {% endif %}
+
+  {% if not tesseract_installed %}
+  <div class="lutanki-aviso">O Tesseract não está instalado. Instale com
+    <code>{{ install_hint }}</code> mais o pacote do idioma (ex. <code>tesseract-ocr-spa</code>).</div>
+  {% endif %}
+
+  <form method="POST" enctype="multipart/form-data">
+    <div class="linha">
+      <label class="titulo" for="pdf">Arquivo PDF</label>
+      <input type="file" id="pdf" name="pdf" accept=".pdf,application/pdf" required>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="language_id">Língua</label>
+      <select id="language_id" name="language_id" required>
+        {% for lang in languages %}
+        <option value="{{ lang.id }}" data-ocr="{{ lang.ocr }}" data-hint="{{ lang.hint }}"
+                {% if lang.id == current_language_id %}selected{% endif %}>{{ lang.name }}</option>
+        {% endfor %}
+      </select>
+      <span id="ocr-lang" class="ajuda"></span>
+      <div id="ocr-falta" class="lutanki-aviso" style="display: none"></div>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="title">Título</label>
+      <input type="text" id="title" name="title" placeholder="(nome do arquivo)">
+    </div>
+    <div class="linha">
+      <label class="titulo">Páginas</label>
+      de <input type="number" name="first_page" min="1" placeholder="1">
+      até <input type="number" name="last_page" min="1" placeholder="fim">
+      <div class="ajuda">Para um livro grande, dá para ler só um trecho (o OCR leva alguns segundos por página).</div>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="layout">Layout</label>
+      <select id="layout" name="layout">
+        <option value="single" selected>Uma coluna (livros)</option>
+        <option value="auto">Automático (páginas com colunas, revistas)</option>
+      </select>
+    </div>
+    <div class="linha">
+      <label><input type="checkbox" name="force"> Fazer OCR em todas as páginas, mesmo nas que já têm texto</label>
+      <div class="ajuda">Útil quando o PDF escaneado já vem com um texto ruim embutido.</div>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="source_uri">Fonte (opcional)</label>
+      <input type="text" id="source_uri" name="source_uri">
+    </div>
+    <p><button type="submit">Ler o PDF</button>
+      <a href="/lutanki/settings" style="margin-left: 1em">Idioma do OCR de cada língua</a></p>
+  </form>
+</div>
+
+<script>
+  (function () {
+    const sel = document.getElementById("language_id");
+    const info = document.getElementById("ocr-lang");
+    const falta = document.getElementById("ocr-falta");
+    function update() {
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt) return;
+      const ocr = opt.dataset.ocr, hint = opt.dataset.hint;
+      info.textContent = ocr ? `OCR: ${ocr}` : "sem idioma de OCR: escolha um em Configurações";
+      falta.style.display = hint ? "" : "none";
+      falta.textContent = hint ? `Falta o idioma do OCR. Instale com: ${hint}` : "";
+    }
+    sel.addEventListener("change", update);
+    update();
+  })();
+</script>
+{% endblock %}

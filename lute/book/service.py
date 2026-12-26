@@ -13,9 +13,9 @@ import requests
 from bs4 import BeautifulSoup
 from flask import current_app, flash
 from openepub import Epub, EpubError
-from pypdf import PdfReader
 from subtitle_parser import SrtParser, WebVttParser
 from lute.book.model import Repository
+from lutanki.ocr import pdf as lutanki_pdf
 
 
 class BookImportException(Exception):
@@ -128,13 +128,13 @@ class FileTextExtraction:
         return content
 
     def _get_pdf_content(self, filename, filestream):
-        "Get content as a single string from a PDF file using PyPDF2."
-        content = ""
+        "Get content as a single string from a PDF file."
+        # Lutanki: texto limpo (cabeçalhos, hifenização, parágrafos); um PDF
+        # com páginas escaneadas lança OcrNeeded (o "Novo livro" manda para o OCR).
         try:
-            pdf_reader = PdfReader(filestream)
-            for page in pdf_reader.pages:
-                content += page.extract_text()
-            return content
+            return lutanki_pdf.extract_text(filestream.read())
+        except lutanki_pdf.OcrNeeded as e:
+            raise BookImportException(message=e.message, cause=e) from e
         except Exception as e:
             msg = f"Could not parse {filename} (error: {str(e)})"
             raise BookImportException(message=msg, cause=e) from e

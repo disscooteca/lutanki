@@ -14,6 +14,9 @@ git submodule update --init
 
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev,desktop]"
+
+# OCR de PDF escaneado: o Tesseract e os idiomas que você usa
+sudo apt install tesseract-ocr tesseract-ocr-spa tesseract-ocr-deu tesseract-ocr-chi-sim tesseract-ocr-kor
 ```
 
 Configuração de desenvolvimento/testes em `lute/config/config.yml` (não versionada):
@@ -35,7 +38,7 @@ DATAPATH: /caminho/para/lutanki/data
 - Porta local padrão: 5101 (o Lute no navegador usa 5001). Se estiver ocupada, usa uma livre.
 - **F9** mostra/recolhe a barra lateral; **F5** recarrega o Lute.
 - O Lute original continua disponível no navegador: `.venv/bin/lute`.
-- Menu **Lutanki**: configurações (Anki e áudio), status do Anki, "Enviar ao Anki agora".
+- Menu **Lutanki**: configurações (Anki, áudio e OCR), status do Anki, "Enviar ao Anki agora", "Importar PDF escaneado (OCR)".
 
 ## Ligar o Anki
 
@@ -60,6 +63,22 @@ No formulário da palavra (painel da direita do Lute), abaixo dos níveis, fica 
 - **Imagens:** clique direito numa imagem em qualquer aba da barra lateral → **Usar esta imagem no termo**. Ou cole uma imagem (Ctrl+V) no formulário. Nos dois casos, salve a palavra para gravar (igual à busca de imagens do Lute).
 - Os arquivos ficam em `<DATAPATH>/lutanki_audio/<id da língua>/`.
 
+## PDF escaneado (OCR)
+
+Para livros digitalizados, em que cada página é uma foto e não há texto para o Lute ler.
+
+1. Instale o Tesseract e o pacote de cada idioma: `sudo apt install tesseract-ocr tesseract-ocr-spa` (o código de cada língua aparece na coluna **OCR** de *Lutanki → Configurações*; `chi_sim` vira o pacote `tesseract-ocr-chi-sim`).
+2. Menu **Lutanki → Importar PDF escaneado (OCR)**: escolha o PDF, a língua e, se quiser, só um trecho das páginas. Ou use o **New book** normal do Lute: se o PDF tiver páginas escaneadas, ele manda para o OCR sozinho.
+3. O OCR roda em segundo plano (alguns segundos por página, várias páginas ao mesmo tempo). A barra de status mostra "OCR: 12/80 páginas"; dá para continuar lendo enquanto isso.
+4. No fim aparece o texto para revisar: corte o sumário ou o índice e corrija o que estiver errado. **Criar o livro** abre a leitura.
+
+- **Limpeza automática** (também nos PDFs com texto normal): tira cabeçalhos e rodapés repetidos e os números de página, junta as palavras cortadas por hífen no fim da linha e refaz os parágrafos. Em chinês e japonês, tira os espaços que o OCR põe entre os caracteres.
+- **Layout:** "Uma coluna" (padrão) serve para livros. "Automático" detecta colunas (revistas), mas falha no coreano.
+- **"Fazer OCR em todas as páginas"**: para PDFs escaneados que já vêm com um texto embutido ruim.
+- Uma importação interrompida (app fechado, erro, idioma faltando) fica em *Importações em aberto*, na mesma página. **Continuar** lê só as páginas que faltam. Importações esquecidas são apagadas depois de 14 dias.
+- Os arquivos de trabalho ficam em `<DATAPATH>/lutanki_ocr/` e são apagados quando o livro é criado.
+- Outro Tesseract (ex. compilado à mão): `LUTANKI_TESSERACT=/caminho/do/tesseract`.
+
 ## Testes
 
 ```bash
@@ -69,6 +88,7 @@ No formulário da palavra (painel da direita do Lute), abaixo dos níveis, fica 
 
 - Os testes da casca desktop usam o QtWebEngine de verdade, sem janela (`QT_QPA_PLATFORM=offscreen`).
 - Os testes do Anki usam um AnkiConnect falso em memória (`tests/lutanki/fake_anki.py`).
+- Os testes do OCR usam um Tesseract falso e PDFs gerados na hora (`tests/lutanki/pdfmaker.py`). O teste com o Tesseract de verdade roda só se ele estiver instalado com o idioma `spa`; senão aparece como *skipped*.
 - **Falhas esperadas:** 7 testes de japonês, porque o MeCab não está instalado. O japonês não está nos planos; para fazê-los passar, instale `mecab` e `libmecab-dev`.
 
 ## Acompanhar o Lute original
@@ -85,4 +105,5 @@ As alterações no núcleo do Lute estão listadas na seção 12 da [ESPECIFICAC
 - **Fase 1 (base): concluída.** Janela desktop, servidor em thread, perfil persistente, barra lateral com abas, dicionários (embutidos e pop-up) e links externos abrindo na barra lateral.
 - **Fase 2 (Anki automático): implementada.** Fila alimentada pelo salvamento de termos, worker com AnkiConnect, um baralho por língua, tipo de nota `Lutanki`, frase de contexto, imagem, páginas de configuração e status. Testada contra um AnkiConnect falso (`tests/lutanki/fake_anki.py`); falta o teste com o Anki real.
 - **Fase 3 (áudio): implementada.** Áudios detectados nas abas da barra lateral com "Usar este", botões de sites de pronúncia no formulário (dicionários "Audio" do Lute, Forvo por padrão), voz sintética (edge-tts), envio de arquivo, áudio no cartão do Anki; imagem por clique direito e por colar. Testada com sites e Anki falsos e de ponta a ponta na janela (sem tela); falta usar com o Forvo e o Anki reais.
-- Próxima: **fase 4 (OCR de PDF escaneado)**. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).
+- **Fase 4 (OCR): implementada.** Detecção de páginas escaneadas, OCR em segundo plano com o Tesseract (retomável), revisão do texto antes de criar o livro, limpeza do texto de qualquer PDF, idioma do OCR por língua, desvio automático a partir do "New book" do Lute. Testada com o Tesseract 5.3.4 real (espanhol, alemão, chinês e coreano em PDFs gerados) e de ponta a ponta na janela; falta usar com livros escaneados de verdade.
+- Próxima: **fase 5 (chinês/coreano)**. Ficaram para depois, da fase 3: busca automática no Wikimedia Commons/Lingua Libre e o áudio da frase inteira (`AudioFrase`).

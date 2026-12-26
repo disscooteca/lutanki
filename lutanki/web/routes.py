@@ -198,6 +198,7 @@ def lutanki_settings():
                 max_status=mx,
                 reverse=f.get(prefix + "reverse") == "on",
                 tts_voice_override=f.get(prefix + "voice"),
+                ocr_lang_override=f.get(prefix + "ocr"),
             )
             lsettings.save_language_settings(session, ls)
         session.commit()

@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+
+{% block title %}Lutanki: OCR de {{ job.meta.title }}{% endblock %}
+{% block header %}OCR: {{ job.meta.title }}{% endblock %}
+
+{% block body %}
+<style>
+  .lutanki-ocr { max-width: 1000px; }
+  .lutanki-ocr .linha { margin: 0.7em 0; }
+  .lutanki-ocr label.titulo { display: inline-block; min-width: 6em; }
+  .lutanki-ocr input[type=text] { width: 30em; }
+  .lutanki-ocr textarea { width: 100%; height: 60vh; font-size: 1em; line-height: 1.4; }
+  .lutanki-ocr .ajuda { color: #666; font-size: 0.9em; }
+  .lutanki-ocr form.inline { display: inline; }
+  .lutanki-barra { width: 100%; max-width: 500px; height: 18px; background: #eee; border-radius: 4px; overflow: hidden; }
+  .lutanki-barra div { height: 100%; background: #4a90d9; width: 0; transition: width 0.4s; }
+  .lutanki-aviso { background: #fff4e0; border: 1px solid #e0b060; padding: 8px 12px; margin: 0.8em 0; }
+  .lutanki-aviso code { user-select: all; }
+</style>
+
+<div class="lutanki-ocr" id="lutanki-ocr" data-job="{{ job.id }}" data-status="{{ state.status }}">
+
+{% if state.status in ('queued', 'running') %}
+  <p id="ocr-texto">
+    {% if state.status == 'queued' %}Na fila...{% else %}Lendo o PDF: {{ state.done }} de {{ state.total }} páginas prontas...{% endif %}
+  </p>
+  <div class="lutanki-barra"><div id="ocr-barra" style="width: {{ state.percent }}%"></div></div>
+  <p class="ajuda">Pode continuar usando o Lute enquanto isso: volte a esta página pelo menu
+    Lutanki → Importar PDF escaneado, ou pelo aviso "OCR" na barra de status.</p>
+  <form method="POST" action="/lutanki/ocr/{{ job.id }}/cancel" class="inline">
+    <button type="submit">Parar</button>
+  </form>
+
+{% elif state.status == 'done' %}
+  {% if empty_pages %}
+  <div class="lutanki-aviso">O OCR não achou texto na(s) página(s) {{ empty_pages | join(', ') }}
+    (ilustrações ou páginas em branco?).</div>
+  {% endif %}
+  <p class="ajuda">Revise o texto: corte o que não faz parte do livro (sumário, índice, notas) e corrija
+    erros grandes. Uma linha em branco separa os parágrafos; uma linha só com <code>---</code> força uma
+    quebra de página no Lute.
+    {% if state.total %}{{ state.total }} página(s) lidas por OCR{% endif %}</p>
+  <form method="POST" action="/lutanki/ocr/{{ job.id }}/create">
+    <div class="linha">
+      <label class="titulo" for="title">Título</label>
+      <input type="text" id="title" name="title" value="{{ job.meta.title }}" required>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="language_id">Língua</label>
+      <select id="language_id" name="language_id">
+        {% for lang in languages %}
+        <option value="{{ lang.id }}" {% if lang.id == job.meta.language_id %}selected{% endif %}>{{ lang.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="linha">
+      <label class="titulo" for="book_tags">Tags</label>
+      <input type="text" id="book_tags" name="book_tags" value="{{ (job.meta.book_tags or []) | join(', ') }}"
+             placeholder="separadas por vírgula">
+    </div>
+    <div class="linha">
+      <label class="titulo" for="source_uri">Fonte</label>
+      <input type="text" id="source_uri" name="source_uri" value="{{ job.meta.source_uri or '' }}">
+    </div>
+    <textarea name="text" id="ocr-resultado" required>{{ text }}</textarea>
+    <p><button type="submit">Criar o livro</button></p>
+  </form>
+  <form method="POST" action="/lutanki/ocr/{{ job.id }}/discard" class="inline"
+        onsubmit="return confirm('Descartar este texto?')">
+    <button type="submit">Descartar</button>
+  </form>
+
+{% else %}
+  {% if state.status == 'error' %}
+  <div class="lutanki-aviso">{{ state.error }}</div>
+  {% elif state.status == 'cancelled' %}
+  <p>OCR parado em {{ state.done }} de {{ state.total }} páginas.</p>
+  {% else %}
+  <p>O OCR foi interrompido (o app foi fechado?) em {{ state.done }} de {{ state.total }} páginas.</p>
+  {% endif %}
+  <p class="ajuda">As páginas já lidas ficam guardadas: "Continuar" lê só as que faltam.
+    Depois de instalar um idioma ou mudar o idioma do OCR em
+    <a href="/lutanki/settings">Configurações</a>, clique em Continuar.</p>
+  <form method="POST" action="/lutanki/ocr/{{ job.id }}/resume" class="inline">
+    <button type="submit">Continuar</button>
+  </form>
+  <form method="POST" action="/lutanki/ocr/{{ job.id }}/discard" class="inline"
+        onsubmit="return confirm('Descartar esta importação?')">
+    <button type="submit">Descartar</button>
+  </form>
+{% endif %}
+
+</div>
+
+{% if state.status in ('queued', 'running') %}
+<script>
+  (function () {
+    const root = document.getElementById("lutanki-ocr");
+    const job = root.dataset.job;
+    function poll() {
+      fetch(`/lutanki/ocr/${job}/status`).then(r => r.json()).then(s => {
+        if (s.status !== "queued" && s.status !== "running") {
+          location.reload();
+          return;
+        }
+        document.getElementById("ocr-barra").style.width = s.percent + "%";
+        document.getElementById("ocr-texto").textContent =
+          s.status === "queued" ? "Na fila..." : `Lendo o PDF: ${s.done} de ${s.total} páginas prontas...`;
+        setTimeout(poll, 1000);
+      }).catch(() => setTimeout(poll, 3000));
+    }
+    setTimeout(poll, 1000);
+  })();
+</script>
+{% endif %}
+{% endblock %}
